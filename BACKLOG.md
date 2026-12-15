@@ -2,8 +2,8 @@
 
 Working method: Scrum-like. Product owner = Vit, Claude proposes and implements.
 One feature branch per feature, merged to `main` via PR. Per feature: implement, open the PR,
-run `/code-review` on the open PR (it posts the findings), Vit picks which findings to fix, then
-the last commit ticks the feature's checkbox. Planning changes (reordering, new items, sprint goals) are small direct
+run `/code-review` on the open PR (it posts the findings), Vit picks which findings to fix. The PR
+also ticks the feature's checkbox, in any commit (it doesn't have to be the last). Planning changes (reordering, new items, sprint goals) are small direct
 commits to `main`.
 
 **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green,

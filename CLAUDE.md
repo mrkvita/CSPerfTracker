@@ -257,7 +257,7 @@ tests/
   except small planning commits (BACKLOG.md / CLAUDE.md).
 - Flow per feature: implement → open the PR → run `/code-review` on the open PR (posts the findings)
   → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
-- After those fixes, the feature's checkbox in `BACKLOG.md` is ticked as the PR's last commit.
+- The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).
 
 ## Open questions
 
