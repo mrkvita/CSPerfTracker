@@ -12,7 +12,7 @@ class MatchSummary:
     matches: int
     win_rate: float  # 0..100
     kd: float | None  # total kills / total deaths; None if never died
-    kr: float  # total kills / total rounds
+    kr: float | None  # total kills / total rounds; None if no rounds were played
     adr: float | None  # weighted by rounds, over matches that have ADR
     hs_pct: float | None  # weighted by kills, over matches that have HS%
 
@@ -32,7 +32,7 @@ def summarize(matches: list[MatchRecord]) -> MatchSummary | None:
         matches=len(matches),
         win_rate=100 * sum(m.won for m in matches) / len(matches),
         kd=kills / deaths if deaths else None,
-        kr=kills / rounds,
+        kr=kills / rounds if rounds else None,
         adr=sum((m.adr or 0) * m.rounds for m in with_adr) / adr_rounds if adr_rounds else None,
         hs_pct=sum((m.hs_pct or 0) * m.kills for m in with_hs) / hs_kills if hs_kills else None,
     )

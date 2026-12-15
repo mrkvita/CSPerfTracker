@@ -154,6 +154,14 @@ def test_summary_is_totals_based() -> None:
     assert summary.hs_pct == pytest.approx(20.0)  # (50*10 + 10*30) / 40
 
 
+def test_summary_handles_matches_with_zero_rounds() -> None:
+    summary = summarize([match("a", 10, rounds=0, kills=0, deaths=0, assists=0, adr=50.0)])
+    assert summary is not None
+    assert summary.kr is None
+    assert summary.adr is None  # no rounds to weight by
+    assert summary.kd is None
+
+
 def test_summary_handles_missing_values_and_no_deaths() -> None:
     summary = summarize([match("a", 10, deaths=0, adr=None, hs_pct=None)])
     assert summary is not None
