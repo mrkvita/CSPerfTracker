@@ -16,7 +16,7 @@ no secrets or personal data in git, security rules from CLAUDE.md respected,
 
 ## Product backlog (priority order)
 
-- [ ] **F1 Foundation**: config module, DB layer with `user_id`, tooling working.
+- [x] **F1 Foundation**: config module, DB layer with `user_id`, tooling working.
   Done when: tests pass, DB reads/writes MatchRecord, DayRecord, WorkoutRecord.
 - [ ] **F2 FACEIT matches**: fetch, cache, incremental refresh, Elo snapshot, Matches page.
   Done when: refresh button fills the match tables.

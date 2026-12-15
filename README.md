@@ -33,6 +33,7 @@ Configuration is read from environment variables / `.env` only. Never commit `.e
 | `FACEIT_API_KEY`, `FACEIT_NICKNAME` | FACEIT Data API access and the player to track |
 | `LEETIFY_API_KEY`, `STEAM64_ID` | Leetify (optional, later) |
 | `SUUNTO_EMAIL`, `SUUNTO_PASSWORD` | Suunto import (optional, own account only) |
+| `DB_PATH`, `USER_ID` | Optional: SQLite file (default `data/csperftracker.sqlite`) and user id (default `local`) |
 
 ## Development
 
@@ -52,7 +53,7 @@ design decisions, data shapes and source details.
 ```
 app.py        entry point / router
 views/        one file per page (stats, health, matches)
-core/         data models, SQLite access
+core/         config, data models, storage (generic repository + facades)
 sources/      one adapter per data source (FACEIT, Leetify, Suunto, manual)
 analysis/     correlation and lifestyle score
 tests/

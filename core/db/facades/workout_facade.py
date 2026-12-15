@@ -1,0 +1,81 @@
+"""Facade for workouts: the operations the app needs, on top of the generic repository.
+
+Merge rule from CLAUDE.md: a day with manually entered workouts replaces that day's Suunto
+workouts. So there are two write paths: `save_manual` (the form) and `merge_synced` (Suunto),
+and the latter never touches a day that has manual workouts.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterable
+from datetime import date
+
+from core.db.repository import Repository, TableSpec
+from core.db.timestamps import date_bounds
+from core.models import WorkoutRecord
+
+MANUAL = "manual"
+
+
+def _to_row(w: WorkoutRecord) -> tuple[object, ...]:
+    return (w.day.isoformat(), w.type, w.minutes, w.source)
+
+
+def _from_row(row: sqlite3.Row) -> WorkoutRecord:
+    return WorkoutRecord(
+        day=date.fromisoformat(row["day"]),
+        type=row["type"],
+        minutes=row["minutes"],
+        source=row["source"],
+    )
+
+
+# No natural key: a day can have several workouts, so rows are inserted, never upserted.
+WORKOUT_SPEC = TableSpec[WorkoutRecord](
+    table="workouts",
+    columns=("day", "type", "minutes", "source"),
+    order_by=("day", "id"),
+    range_column="day",
+    to_row=_to_row,
+    from_row=_from_row,
+)
+
+
+def _check(day: date, workouts: list[WorkoutRecord], *, manual: bool) -> None:
+    if any(w.day != day for w in workouts):
+        raise ValueError(f"All workouts must be on {day.isoformat()}")
+    if any((w.source == MANUAL) != manual for w in workouts):
+        raise ValueError(f"Workouts must {'be' if manual else 'not be'} manual")
+
+
+class WorkoutFacade:
+    def __init__(self, repository: Repository[WorkoutRecord]) -> None:
+        self._repo = repository
+
+    def list_range(self, user_id: str, start: date, end: date) -> list[WorkoutRecord]:
+        """Workouts from `start` to `end` inclusive, oldest first."""
+        return self._repo.select(user_id, value_range=date_bounds(start, end))
+
+    def save_manual(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
+        """Replace all of the day's workouts (including Suunto ones) with the manual ones given.
+
+        An empty list clears the day, which hands it back to the next sync.
+        """
+        items = list(workouts)
+        _check(day, items, manual=True)
+        with self._repo.transaction():
+            self._repo.delete_where(user_id, "day", day.isoformat())
+            self._repo.insert_many(user_id, items)
+
+    def merge_synced(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> bool:
+        """Store synced workouts for the day unless it has manual ones; True if stored."""
+        items = list(workouts)
+        _check(day, items, manual=False)
+        with self._repo.transaction():
+            existing = self._repo.select(user_id, value_range=date_bounds(day, day))
+            if any(w.source == MANUAL for w in existing):
+                return False
+            self._repo.delete_where(user_id, "day", day.isoformat())
+            self._repo.insert_many(user_id, items)
+            return True

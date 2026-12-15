@@ -1,0 +1,113 @@
+"""Table definitions. Every user-owned table carries `user_id`.
+
+SQLite has no native date/time types, everything is text:
+- dates (`day`) are plain ISO dates, which sort chronologically;
+- instants (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are UTC text in one fixed
+  layout, so text order is time order. A text that kept each source's own offset would NOT sort
+  by time (02:30+02:00 is earlier than 02:15+01:00). See core/db/timestamps.py.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+from core.db.connection import Connector
+
+# The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
+# To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
+# migration for old ones to `_MIGRATIONS`.
+SCHEMA_VERSION = 1
+
+# `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
+_MIGRATIONS: dict[int, str] = {}
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS matches (
+    user_id   TEXT    NOT NULL,
+    match_id  TEXT    NOT NULL,
+    played_at TEXT    NOT NULL,
+    map       TEXT    NOT NULL,
+    rounds    INTEGER NOT NULL CHECK (rounds >= 0),
+    kills     INTEGER NOT NULL CHECK (kills >= 0),
+    deaths    INTEGER NOT NULL CHECK (deaths >= 0),
+    assists   INTEGER NOT NULL CHECK (assists >= 0),
+    adr       REAL,
+    hs_pct    REAL,
+    won       INTEGER NOT NULL CHECK (won IN (0, 1)),
+    rating    REAL,
+    kast      REAL,
+    source    TEXT    NOT NULL,
+    PRIMARY KEY (user_id, match_id)
+);
+CREATE INDEX IF NOT EXISTS idx_matches_user_played ON matches (user_id, played_at);
+
+CREATE TABLE IF NOT EXISTS days (
+    user_id        TEXT NOT NULL,
+    day            TEXT NOT NULL,
+    bedtime        TEXT,
+    wake_time      TEXT,
+    coffee         INTEGER CHECK (coffee IN (0, 1)),
+    mood           INTEGER CHECK (mood BETWEEN 1 AND 5),
+    warmup_min     INTEGER CHECK (warmup_min >= 0),
+    sleep_hours    REAL CHECK (sleep_hours >= 0),
+    deep_sleep_min REAL,
+    rem_sleep_min  REAL,
+    sleep_hr_avg   REAL,
+    hrv_avg        REAL,
+    recovery       REAL CHECK (recovery BETWEEN 0 AND 1),
+    steps          INTEGER CHECK (steps >= 0),
+    source         TEXT NOT NULL,
+    manual_fields  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS workouts (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT    NOT NULL,
+    day     TEXT    NOT NULL,
+    type    TEXT    NOT NULL,
+    minutes INTEGER NOT NULL CHECK (minutes > 0),
+    source  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workouts_user_day ON workouts (user_id, day);
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    user_id        TEXT NOT NULL,
+    source         TEXT NOT NULL,
+    last_synced_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, source)
+);
+"""
+
+
+class SchemaVersionError(RuntimeError):
+    """The database file can't be used by this version of the app."""
+
+
+def _apply(conn: sqlite3.Connection, sql: str, version: int) -> None:
+    """Run `sql` and set the version as one atomic step (a failure changes nothing)."""
+    # S608: `version` is an int from this module, never user input.
+    script = f"BEGIN;\n{sql}\nPRAGMA user_version = {int(version)};\nCOMMIT;"  # noqa: S608
+    try:
+        conn.executescript(script)
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+
+
+def init_schema(connector: Connector) -> None:
+    """Create the tables in a new database, or migrate an older one; refuse a newer one."""
+    with connector.transaction() as conn:
+        current: int = conn.execute("PRAGMA user_version").fetchone()[0]
+        if current > SCHEMA_VERSION:
+            raise SchemaVersionError(
+                f"Database schema version {current} is newer than this app supports "
+                f"({SCHEMA_VERSION}). Update the app or point DB_PATH at another file."
+            )
+        if current == 0:
+            _apply(conn, _SCHEMA, SCHEMA_VERSION)
+            return
+        for version in range(current, SCHEMA_VERSION):
+            if version not in _MIGRATIONS:
+                raise SchemaVersionError(f"No migration from schema version {version}")
+            _apply(conn, _MIGRATIONS[version], version + 1)

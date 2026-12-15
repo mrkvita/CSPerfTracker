@@ -1,0 +1,86 @@
+# Database diagram
+
+SQLite schema as defined in [`core/db/schema.py`](../core/db/schema.py). Renders on GitHub and in
+VS Code with a Mermaid preview.
+
+```mermaid
+erDiagram
+    matches {
+        text user_id PK "part of primary key"
+        text match_id PK "FACEIT match id"
+        text played_at "ISO-8601, local tz"
+        text map
+        integer rounds
+        integer kills
+        integer deaths
+        integer assists
+        real adr "nullable"
+        real hs_pct "nullable"
+        integer won "0 or 1"
+        real rating "nullable, Leetify / demos"
+        real kast "nullable, demos only"
+        text source "faceit | leetify | demos"
+    }
+
+    days {
+        text user_id PK "part of primary key"
+        text day PK "ISO date"
+        text bedtime "nullable, manual or Suunto"
+        text wake_time "nullable, manual or Suunto"
+        integer coffee "nullable, 0 or 1, manual only"
+        integer mood "nullable, 1..5, manual only"
+        integer warmup_min "nullable, manual only"
+        real sleep_hours "nullable, derived from bedtime and wake_time on every write"
+        real deep_sleep_min "nullable, Suunto"
+        real rem_sleep_min "nullable, Suunto"
+        real sleep_hr_avg "nullable, Suunto"
+        real hrv_avg "nullable, Suunto"
+        real recovery "nullable, 0..1, Suunto"
+        integer steps "nullable, Suunto"
+        text source "manual | suunto | merged, derived from content"
+        text manual_fields "comma-separated names of fields entered by hand"
+    }
+
+    workouts {
+        integer id PK "autoincrement"
+        text user_id
+        text day "ISO date"
+        text type "endurance | strength"
+        integer minutes "greater than 0"
+        text source "manual | suunto"
+    }
+
+    sync_state {
+        text user_id PK "part of primary key"
+        text source PK "e.g. suunto"
+        text last_synced_at "ISO-8601"
+    }
+
+    days |o..o{ workouts : "same user_id + day"
+    days ||..o{ matches : "played_at date = day"
+```
+
+## Notes
+
+- **No foreign keys.** The dotted lines are logical links only, not enforced by the database:
+  - `workouts` belong to the day with the same `user_id` and `day`; the day may have no `days`
+    row. The day's `endurance_min` / `strength_min` are not stored: `DayFacade` sums the
+    workouts by type whenever it reads the day (None if the day has no workouts).
+  - `matches` are grouped by the date of `played_at` to build the per-day stat. A day can have no
+    matches, and a match can exist for a day without a `days` row.
+- **Merge rule.** `days.manual_fields` lists the fields the user entered by hand. A Suunto sync
+  only fills the other fields and never overwrites those. For `workouts`, a day with any
+  `manual` row is never touched by a sync; saving manual workouts replaces the whole day.
+- **`user_id`** is on every table and in every query, so the app is ready for several users.
+  There is no `users` table yet; it comes with login if the app goes public.
+- **Dates and times** are text (SQLite has no date type). `day` is a plain ISO date. Instants
+  (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are stored as UTC in one fixed layout, so
+  text order is time order. They are converted to Europe/Prague on read, and naive datetimes are
+  rejected.
+- **Schema version** is stored in `PRAGMA user_version`. A new database gets the current
+  version, an older one is migrated step by step (`_MIGRATIONS` in `core/db/schema.py`, atomic),
+  and a newer one is refused.
+- **Constraints** in the schema: `won` and `coffee` are 0/1, `mood` is 1..5, `recovery` is 0..1,
+  counts and minutes are not negative, and `workouts.minutes` is above 0.
+- **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and
+  source, and is not used until the Suunto work (F8).

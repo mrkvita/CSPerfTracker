@@ -1,0 +1,280 @@
+"""Facade for daily records: the operations the app needs, on top of the generic repository.
+
+Implements the merge rule from CLAUDE.md: per field, a manual value wins over Suunto, and Suunto
+fills gaps. The facade stores which fields were set by hand (`manual_fields`), so a later sync
+can never overwrite them. There is deliberately no plain "upsert a whole day" operation: the two
+write paths are `save_manual` (the form) and `merge_synced` (Suunto).
+
+`sleep_hours` is never taken from a caller: every write recomputes it from the stored bedtime and
+wake_time, so it can't disagree with the times (e.g. manual times next to Suunto's duration).
+
+`endurance_min` / `strength_min` are not stored in `days` at all: they are summed from the
+`workouts` table whenever a day is read, so they can never disagree with the workouts. Workouts
+are written through `WorkoutFacade`; a day that has workouts but no `days` row still shows up.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, fields, replace
+from datetime import date, datetime
+
+from core.db.repository import Repository, TableSpec
+from core.db.timestamps import date_bounds, from_db, require_aware, to_db
+from core.models import DayRecord, WorkoutRecord
+
+# Fields the user can enter by hand. Only these are tracked in `manual_fields`.
+MANUAL_FIELDS: frozenset[str] = frozenset(
+    {
+        "bedtime",
+        "wake_time",
+        "coffee",
+        "mood",
+        "warmup_min",
+    }
+)
+# Derived on write / read, so never taken from a caller or a source.
+_DERIVED_FIELDS = ("sleep_hours", "endurance_min", "strength_min")
+# Everything a sync may fill: all DayRecord fields except the key, the source label and the
+# derived fields (see `_with_sleep_hours`, `_with_workout_totals`).
+_SYNCABLE_FIELDS: tuple[str, ...] = tuple(
+    f.name for f in fields(DayRecord) if f.name not in ("day", "source", *_DERIVED_FIELDS)
+)
+
+
+@dataclass
+class StoredDay:
+    """Storage-internal row shape: a day plus which of its fields were entered by hand."""
+
+    record: DayRecord
+    manual_fields: frozenset[str]
+
+
+def _with_sleep_hours(record: DayRecord) -> DayRecord:
+    """`record` with sleep_hours derived from bedtime -> wake_time (None if not computable)."""
+    hours: float | None = None
+    if record.bedtime is not None and record.wake_time is not None:
+        seconds = (record.wake_time - record.bedtime).total_seconds()
+        if seconds > 0:  # a non-positive span (bad data) leaves sleep_hours unset
+            hours = seconds / 3600
+    return replace(record, sleep_hours=hours)
+
+
+def _with_source(record: DayRecord, manual: frozenset[str], default: str) -> DayRecord:
+    """`record` labelled by what it actually holds, not by what it held before.
+
+    Manual fields and synced values (any other filled field) -> "merged"; only manual ->
+    "manual"; only synced -> "suunto". A row that holds nothing gets `default`.
+    """
+    has_synced = any(
+        getattr(record, name) is not None for name in _SYNCABLE_FIELDS if name not in manual
+    )
+    if manual and has_synced:
+        source = "merged"
+    elif manual:
+        source = "manual"
+    elif has_synced:
+        source = "suunto"
+    else:
+        source = default
+    return replace(record, source=source)
+
+
+def _with_workout_totals(record: DayRecord, workouts: Sequence[WorkoutRecord]) -> DayRecord:
+    """`record` with endurance/strength minutes summed from that day's workouts.
+
+    No workouts at all means "nothing logged" (None); otherwise a type without workouts is 0.
+    """
+    if not workouts:
+        return replace(record, endurance_min=None, strength_min=None)
+    return replace(
+        record,
+        endurance_min=sum(w.minutes for w in workouts if w.type == "endurance"),
+        strength_min=sum(w.minutes for w in workouts if w.type == "strength"),
+    )
+
+
+def _workout_only_day(day: date, workouts: Sequence[WorkoutRecord]) -> DayRecord:
+    """A day that has workouts but no `days` row yet."""
+    source = "manual" if any(w.source == "manual" for w in workouts) else "suunto"
+    return DayRecord(day=day, source=source)
+
+
+def _opt_to_db(value: datetime | None) -> str | None:
+    return None if value is None else to_db(value)
+
+
+def _opt_from_db(value: str | None) -> datetime | None:
+    return None if value is None else from_db(value)
+
+
+def _require_aware_times(record: DayRecord) -> None:
+    """Reject naive bedtime/wake_time up front (they can't be compared with aware ones)."""
+    for value in (record.bedtime, record.wake_time):
+        if value is not None:
+            require_aware(value)
+
+
+def _to_row(s: StoredDay) -> tuple[object, ...]:
+    d = s.record
+    return (
+        d.day.isoformat(),
+        _opt_to_db(d.bedtime),
+        _opt_to_db(d.wake_time),
+        None if d.coffee is None else int(d.coffee),
+        d.mood,
+        d.warmup_min,
+        d.sleep_hours,
+        d.deep_sleep_min,
+        d.rem_sleep_min,
+        d.sleep_hr_avg,
+        d.hrv_avg,
+        d.recovery,
+        d.steps,
+        d.source,
+        ",".join(sorted(s.manual_fields)),
+    )
+
+
+def _from_row(row: sqlite3.Row) -> StoredDay:
+    coffee: int | None = row["coffee"]
+    record = DayRecord(
+        day=date.fromisoformat(row["day"]),
+        bedtime=_opt_from_db(row["bedtime"]),
+        wake_time=_opt_from_db(row["wake_time"]),
+        coffee=None if coffee is None else bool(coffee),
+        mood=row["mood"],
+        warmup_min=row["warmup_min"],
+        sleep_hours=row["sleep_hours"],
+        deep_sleep_min=row["deep_sleep_min"],
+        rem_sleep_min=row["rem_sleep_min"],
+        sleep_hr_avg=row["sleep_hr_avg"],
+        hrv_avg=row["hrv_avg"],
+        recovery=row["recovery"],
+        steps=row["steps"],
+        source=row["source"],
+    )
+    manual = frozenset(name for name in row["manual_fields"].split(",") if name)
+    return StoredDay(record, manual)
+
+
+DAY_SPEC = TableSpec[StoredDay](
+    table="days",
+    columns=(
+        "day",
+        "bedtime",
+        "wake_time",
+        "coffee",
+        "mood",
+        "warmup_min",
+        "sleep_hours",
+        "deep_sleep_min",
+        "rem_sleep_min",
+        "sleep_hr_avg",
+        "hrv_avg",
+        "recovery",
+        "steps",
+        "source",
+        "manual_fields",
+    ),
+    key=("day",),
+    order_by=("day",),
+    range_column="day",
+    to_row=_to_row,
+    from_row=_from_row,
+)
+
+
+class DayFacade:
+    def __init__(
+        self, repository: Repository[StoredDay], workouts: Repository[WorkoutRecord]
+    ) -> None:
+        self._repo = repository
+        self._workouts = workouts
+
+    def get(self, user_id: str, day: date) -> DayRecord | None:
+        """The day with workout totals filled in, or None if it has neither a row nor workouts."""
+        with self._repo.transaction():  # one consistent snapshot of both tables
+            stored = self._repo.get(user_id, day.isoformat())
+            workouts = self._workouts.select(user_id, value_range=date_bounds(day, day))
+        if stored is None and not workouts:
+            return None
+        record = _workout_only_day(day, workouts) if stored is None else stored.record
+        return _with_workout_totals(record, workouts)
+
+    def list_range(self, user_id: str, start: date, end: date) -> list[DayRecord]:
+        """Days from `start` to `end` inclusive, oldest first, with workout totals filled in."""
+        bounds = date_bounds(start, end)
+        with self._repo.transaction():  # one consistent snapshot of both tables
+            rows = {s.record.day: s.record for s in self._repo.select(user_id, value_range=bounds)}
+            workouts = self._workouts.select(user_id, value_range=bounds)
+        by_day: dict[date, list[WorkoutRecord]] = {}
+        for workout in workouts:
+            by_day.setdefault(workout.day, []).append(workout)
+        result: list[DayRecord] = []
+        for day in sorted(rows.keys() | by_day.keys()):
+            day_workouts = by_day.get(day, [])
+            record = rows[day] if day in rows else _workout_only_day(day, day_workouts)
+            result.append(_with_workout_totals(record, day_workouts))
+        return result
+
+    def manual_fields(self, user_id: str, day: date) -> frozenset[str]:
+        """Names of the fields of that day that were entered by hand (for the UI)."""
+        stored = self._repo.get(user_id, day.isoformat())
+        return frozenset() if stored is None else stored.manual_fields
+
+    def save_manual(self, user_id: str, record: DayRecord, field_names: Iterable[str]) -> None:
+        """Save the values the user entered for `field_names`; other fields are left untouched.
+
+        A field saved with a value becomes protected from syncs. A field saved as None is
+        cleared and handed back to the sync.
+        """
+        chosen = frozenset(field_names)
+        unknown = chosen - MANUAL_FIELDS
+        if unknown:
+            raise ValueError(f"Not manually editable: {sorted(unknown)}")
+        values = {name: getattr(record, name) for name in chosen}
+        for value in values.values():
+            if isinstance(value, datetime):
+                require_aware(value)
+        with self._repo.transaction():
+            stored = self._repo.get(user_id, record.day.isoformat())
+            base = DayRecord(day=record.day) if stored is None else stored.record
+            previous = frozenset() if stored is None else stored.manual_fields
+            manual = (previous - chosen) | {name for name, v in values.items() if v is not None}
+            updated = replace(base, **values)
+            if (
+                updated.bedtime is not None
+                and updated.wake_time is not None
+                and updated.wake_time <= updated.bedtime
+            ):
+                raise ValueError("wake_time must be after bedtime")
+            labelled = _with_source(_with_sleep_hours(updated), manual, default="manual")
+            self._repo.upsert_many(user_id, [StoredDay(labelled, manual)])
+
+    def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
+        """Merge days fetched from a source (Suunto): fills gaps, never touches manual fields.
+
+        Only values the source actually has (not None) are written, so a sync can't blank
+        out data that is already stored.
+        """
+        with self._repo.transaction():
+            for incoming in records:
+                _require_aware_times(incoming)
+                stored = self._repo.get(user_id, incoming.day.isoformat())
+                if stored is None:
+                    # (its endurance/strength totals are not stored: derived from workouts)
+                    record = _with_source(_with_sleep_hours(incoming), frozenset(), "suunto")
+                    merged = StoredDay(record, frozenset())
+                else:
+                    changes = {
+                        name: value
+                        for name in _SYNCABLE_FIELDS
+                        if name not in stored.manual_fields
+                        and (value := getattr(incoming, name)) is not None
+                    }
+                    record = _with_sleep_hours(replace(stored.record, **changes))
+                    record = _with_source(record, stored.manual_fields, default="suunto")
+                    merged = StoredDay(record, stored.manual_fields)
+                self._repo.upsert_many(user_id, [merged])
