@@ -1,0 +1,26 @@
+[tool.ruff]
+line-length = 100
+extend-exclude = ["*.md"]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",  # pycodestyle + pyflakes
+    "I",            # import sorting
+    "B",            # bugbear
+    "UP",           # modern syntax
+    "ANN",          # missing type annotations
+    "SIM",          # simplifications
+    "S",            # security (bandit)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "ANN"]  # asserts and unannotated tests are fine
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["app.py", "views", "core", "sources", "analysis", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,10 +1,16 @@
 # Handoff: CS2 performance tracker (FACEIT × lifestyle)
 
-Personal tool that pulls my FACEIT CS2 match stats, collects daily lifestyle data
-(sleep, food, drinks, warm-up, later Suunto watch data) and graphs how each factor
-relates to my performance, plus one combined "lifestyle score".
+Tool that pulls my FACEIT CS2 match stats, collects daily lifestyle data
+(sleep times, coffee, mood, warm-up, workouts; Suunto watch data fills sleep and workouts automatically) and graphs
+how each factor relates to my performance, plus one combined "lifestyle score".
 
 Planning doc (more detail, sources): https://claude.ai/artifact/T6k7GjAhHFdqZh8rcM78Zj
+
+> **Scope notice: personal use now, possibly public later.**
+> This is built for me alone first. If it proves useful, I may release it to other people.
+> So even while it's single-user, don't take shortcuts that would be painful or unsafe to undo
+> later. See "Security & future deployment" below. Don't over-build for it either: no
+> multi-user features until I decide to go public.
 
 ---
 
@@ -20,6 +26,17 @@ Planning doc (more detail, sources): https://claude.ai/artifact/T6k7GjAhHFdqZh8r
   *our* record shapes (below). The rest of the app only ever sees our shapes.
   - Match stats: FACEIT (base) → Leetify (switchable) → FACEIT demos (later).
   - Daily data: manual form (always available) + Suunto (my own use; optional).
+- **Manual daily inputs** (the form):
+  - fall asleep time, wake-up time
+  - coffee: **yes/no**
+  - mood: **1..5, one rating per day**
+  - warm-up: **number, minutes** of deathmatch before playing
+  - workouts: **minutes + type**, where type is **endurance** or **strength** for now (more types later)
+  - **Coffee, mood and warm-up are manual-only**: Suunto has nothing for them.
+  - **Fall asleep time, wake-up time and workouts can all be fetched from Suunto.** The form
+    pre-fills them from Suunto when available and lets me correct or fill them in by hand
+    (manual overrides Suunto; see the merge rule below).
+  - Food and drinks are **dropped** (no longer inputs).
 - Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**.
 - The manual daily form stays forever as the fallback / for other users if this is ever published.
 - I don't want to download demos by hand. Uploading missing demos to Leetify is my job, not the app's.
@@ -48,22 +65,37 @@ class MatchRecord:            # one row per match I played
 @dataclass
 class DayRecord:              # one row per calendar day
     day: date
-    bedtime: datetime | None          # night BEFORE this day
-    wake_time: datetime | None
-    sleep_hours: float | None
+    # --- manual inputs ---
+    bedtime: datetime | None          # fall asleep time, night BEFORE this day; manual or Suunto
+    wake_time: datetime | None        # manual or Suunto
+    coffee: bool | None               # manual only, yes/no
+    mood: int | None                  # manual only, 1..5, one per day
+    warmup_min: int | None            # manual only, minutes of deathmatch before playing
+    endurance_min: int | None         # total workout minutes of type endurance; manual or Suunto
+    strength_min: int | None          # total workout minutes of type strength; manual or Suunto
+    # --- derived / Suunto-only extras ---
+    sleep_hours: float | None         # derived from bedtime -> wake_time
     deep_sleep_min: float | None      # Suunto only
     rem_sleep_min: float | None       # Suunto only
     sleep_hr_avg: float | None        # Suunto only
     hrv_avg: float | None             # Suunto only
     recovery: float | None            # Suunto, 0..1
     steps: int | None                 # Suunto
-    food: int | None                  # manual, 1..5
-    drinks: int | None                # manual, 1..5 or a count (TBD)
-    warmup_min: int | None            # manual, minutes of deathmatch before playing
     source: str                       # "manual" | "suunto" | "merged"
+
+@dataclass
+class WorkoutRecord:          # one row per workout (a day can have several)
+    day: date
+    type: str                 # "endurance" | "strength" (extend later)
+    minutes: int
+    source: str               # "manual" | "suunto"
 ```
 
-Manual entries must be able to override/fill gaps in Suunto values for the same day.
+`DayRecord.endurance_min` / `strength_min` are sums over that day's `WorkoutRecord`s.
+
+Merge rule: per field, a manual value wins over Suunto; Suunto fills gaps. Keep track of which
+fields were manually set so a later Suunto sync never overwrites them. For workouts, a day with
+manually entered workouts replaces that day's Suunto workouts instead of adding to them.
 
 ---
 
@@ -116,7 +148,45 @@ Manual entries must be able to override/fill gaps in Suunto values for the same 
   - `/v1/sleepstages/export` → `{stage: AWAKE|REM|LIGHT|DEEP, duration}`
   - `/v1/recovery/export` → `{balance: 0..1, stressState: int}`
   - `/v1/activity/export` → `{hr, stepCount, energyConsumption (J)}`
-- Workouts (optional, later): `GET /apiserver/v1/workouts` on the main host (`limit`, `offset`, `since`).
+- **Workouts** (needed now, since it's one of the five inputs): `GET /apiserver/v1/workouts` on the
+  main host (`limit`, `offset`, `since`). Map each workout to a `WorkoutRecord`: duration → minutes,
+  Suunto activity type → `endurance` (run, bike, swim, ...) or `strength` (gym, ...).
+  Verify field names and activity ids against a real response before mapping; unmapped types
+  need a decision (skip or ask) rather than a silent guess.
+- Fall asleep / wake-up time come from `bedtimeStart` / `bedtimeEnd` of `/v1/sleep/export` (above).
+
+---
+
+## Security & future deployment
+
+Treat this as a codebase that may go public, even though today it's one user on localhost.
+
+- **Secrets**: only from env / `.env`, never hard-coded, never logged, never shown in the UI or
+  error messages. Keep `.env.example` current. Isolate config in one module so it can later
+  swap to a secrets manager / host env vars.
+- **Per-user data ready**: put a `user_id` column on user-owned tables (matches, daily log,
+  sync state) from the start, even if it's always the same single user for now. Retrofitting later is painful.
+- **DB access behind `core/db.py` only**: parameterized queries, no string-built SQL, so
+  SQLite → hosted Postgres is a swap of one module. SQLite doesn't work on Streamlit Community Cloud
+  (ephemeral disk), so a hosted DB is required for any deployment.
+- **Credentials of other users**: don't store third-party passwords. This matters most for Suunto:
+  - The Suunto integration is **unofficial and own-account-only**. It must not ship as a feature for
+    other users (ToS risk, and it would mean handling their Suunto passwords).
+  - Public version = manual form + FACEIT (+ Leetify), with Suunto kept as a private opt-in
+    (off by default, behind a config flag).
+  - FACEIT/Leetify: for other users, look up by public nickname / Steam ID; if per-user auth is ever
+    needed, use their official OAuth rather than collecting keys or passwords.
+- **Auth**: Streamlit has no built-in auth for a public app. Before any public deployment, add login
+  (e.g. `st.login` / OIDC) and make every query scoped to the logged-in `user_id`.
+- **Input handling**: validate all manual-form input (ranges, dates), treat API responses as untrusted
+  and validate before storing; cap request sizes / rate-limit outbound calls to FACEIT, Leetify, Suunto.
+- **Privacy**: sleep, mood and health data is personal. If public: say what's stored, offer delete/export,
+  HTTPS only, no secrets or health data in logs.
+- **Repo hygiene**: assume the repo may become public. No secrets, personal data, session keys, or
+  cached Suunto responses in git (cache files go in `.gitignore`). Pin dependency versions in
+  `requirements.txt` and keep them updated.
+- **Deployment-ready habits**: configuration via env vars only, no absolute/local paths in code,
+  a `Dockerfile` can come later but keep the app runnable from a clean checkout with `pip install -r requirements.txt`.
 
 ---
 
@@ -125,45 +195,86 @@ Manual entries must be able to override/fill gaps in Suunto values for the same 
 - **Daily stat** = that day's matches averaged, weighted by rounds played.
   Days without matches stay in the log but are left out of the graphs.
 - **Stat dropdown**: ADR, K/D, K/R, HS%, win rate, Elo change, Leetify rating (when that source is on).
-- **Per factor**: scatter (factor on x, daily stat on y) + OLS trendline + Pearson r and n (number of days)
-  shown next to it.
+- **Per factor**: line chart over time (health metric and daily stat) by default, with a switch to a
+  scatter (factor on x, daily stat on y) + OLS trendline + Pearson r and n (number of days) shown next to it.
+- **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
+  warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
+  steps) become extra factors once synced.
 - **Lifestyle score**: each factor scaled to 0–1, averaged into one number per day, plotted against
   the same stat. Scaling rules and weights are open questions.
 
 ## Suggested layout
 
 ```
-tracker/
-  app.py                 # Streamlit entry (overview + refresh button)
-  pages/                 # 1_Daily_log.py, 2_Graphs.py, 3_Matches.py, 4_Settings.py
-  core/models.py         # MatchRecord, DayRecord
-  core/db.py             # SQLite schema + read/write
-  sources/base.py        # MatchSource / DaySource protocols
-  sources/faceit.py  sources/leetify.py  sources/suunto.py  sources/manual.py
-  analysis/correlate.py
-  tests/
-  .env.example  requirements.txt  .gitignore
+app.py                   # entry point / router ONLY: st.navigation + shared setup
+                         # (load .env, init DB, refresh button). No page content.
+views/                   # one file per page (not "pages/": that name triggers Streamlit's auto-discovery)
+  stats.py               # main page: FACEIT-style stat cards + correlation graphs + day detail
+  health.py              # editable table of daily health data (the input page)
+  matches.py             # plain tables of FACEIT stats and FACEIT matches
+core/models.py           # MatchRecord, DayRecord, WorkoutRecord
+core/db.py               # SQLite schema + read/write
+sources/base.py          # MatchSource / DaySource protocols
+sources/faceit.py  sources/leetify.py  sources/suunto.py  sources/manual.py
+analysis/correlate.py
+data/                    # SQLite file + local caches (gitignored)
+design/                  # wireframes
+tests/
+.env.example  requirements.txt  pyproject.toml (tool config)  .gitignore
 ```
+
+### Pages (from `design/wireframe.pdf`)
+- **Stats** (default page): FACEIT-style stat cards (K/D, K/D/A, HS%, ...) with a date control; below it
+  the correlation graphs: health-metric dropdown, date range picker, performance-metric dropdown, chart
+  (line over time by default, switch to scatter + trendline). Clicking a day in the chart opens a day
+  detail section (that day's performance + health metrics and a small graph).
+- **Health**: editable table, one row per day; columns are the manual inputs (fall asleep, wake-up,
+  sleep duration, coffee, workouts, mood, warm-up min). Suunto pre-fills what it can.
+- **Matches**: just tables, FACEIT stats and the FACEIT match list.
+- No settings page for now.
 
 `.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`.
 `requirements.txt`: streamlit, pandas, plotly, statsmodels, requests, python-dotenv.
 
 ## Build order
 
-1. FACEIT source + SQLite + refresh button, daily log form, one graph (hours slept vs ADR).
-2. Stat dropdown, the other manual factors, lifestyle score.
-3. Suunto source (sleep first), merged with manual entries.
+1. FACEIT source + SQLite (with `user_id` columns) + refresh button, daily log form
+   (fall asleep, wake-up, coffee, mood, warm-up min, workouts), one graph (hours slept vs ADR).
+2. Stat dropdown, graphs for the other factors, lifestyle score.
+3. Suunto source (sleep first, then workouts), merged with manual entries.
 4. Leetify source + FACEIT/Leetify switch with fallback.
 5. FACEIT demos (after Downloads API approval): fetch → demoparser2 → KAST + own rating.
 
 ## Open questions
 
-- Final 3–4 manual daily inputs, and how food and drinks are rated.
 - How each factor maps to 0–1 for the lifestyle score; weights or not.
+- More workout types beyond endurance / strength, and how Suunto activity types map to them.
+- If it goes public: hosting target, hosted DB choice, auth provider.
 - Whether to record opponent strength per match (five-stacks skew results).
+
+## Code quality & tooling
+
+- **Best practices first**: for every library and framework used (Streamlit, pandas, Plotly,
+  requests, SQLite, ...), follow its current recommended practices and idioms. Check the docs
+  when unsure; don't write generic or outdated patterns.
+- **Type annotations on everything**: all function parameters and return types, class attributes,
+  no implicit `Any`. Modern syntax (`X | None`, `list[int]`), so Python 3.11+.
+- **Tools** (dev-only, config in `pyproject.toml`):
+  - **Ruff**: linter + formatter (include the `ANN` rules so missing annotations are flagged).
+  - **mypy** in `strict` mode: type checker that enforces the annotations (`pandas-stubs` for pandas).
+  - **pytest**: tests.
+- Run Ruff and mypy after each step, together with the app; fix findings, don't silence them
+  without a reason noted in a comment.
 
 ## Working rules for this session
 
+- **Never add attribution to commits or PRs**: no `Co-Authored-By` line, no "Generated with Claude Code"
+  footer. Commit messages contain only the message itself.
+- **Keep replies short and to the point.** Say what was done, what's next, any question.
+  Keep a brief file-by-file recap of what changed (one short line per file), since it helps me
+  orient in the code. No restating the request, no long explanations or option lists unless I ask.
 - Small steps, run the app after each one. Ask before adding a new dependency.
-- Never commit `.env` or the SQLite file; add them to `.gitignore` first.
+- Never commit `.env`, the SQLite file or cached API responses; add them to `.gitignore` first.
+- Keep the security & future-deployment rules above in mind for every change, but don't build
+  multi-user features until I say so.
 - Don't call Suunto more than needed while developing; cache responses to a local JSON for testing.
