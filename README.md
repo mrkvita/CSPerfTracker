@@ -62,3 +62,7 @@ tests/
 
 Sleep, mood and workout data is personal. Everything is stored locally in SQLite under `data/`,
 which is gitignored.
+
+## License
+
+[MIT](LICENSE)
