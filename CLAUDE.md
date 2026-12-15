@@ -225,11 +225,15 @@ views/                   # one file per page (not "pages/": that name triggers S
 core/models.py           # MatchRecord, DayRecord, WorkoutRecord
 core/config.py           # all env / .env access, Settings dataclass
 core/db/                 # storage: generic Repository[T] + TableSpec (repository.py), one facade per
-                         # entity in facades/ (match_/day_/workout_/sync_state_facade.py),
+                         # entity in facades/ (match_/day_/workout_/elo_/sync_state_facade.py),
                          # database.py (wiring), connection.py (the one connection), schema.py
+core/refresh.py          # refresh use case: any MatchSource (+ optional EloSource) -> DB, source-agnostic
+core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
 sources/base.py          # MatchSource / DaySource protocols
-sources/faceit.py  sources/leetify.py  sources/suunto.py  sources/manual.py
-analysis/correlate.py
+sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (payload -> records),
+                         # source.py (FaceitSource, implements MatchSource + EloSource)
+sources/leetify.py  sources/suunto.py  sources/manual.py
+analysis/correlate.py  analysis/summary.py   # summary = overall stats table of the Matches page
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
 tests/
@@ -243,7 +247,8 @@ tests/
   detail section (that day's performance + health metrics and a small graph).
 - **Health**: editable table, one row per day; columns are the manual inputs (fall asleep, wake-up,
   sleep duration, coffee, workouts, mood, warm-up min). Suunto pre-fills what it can.
-- **Matches**: just tables, FACEIT stats and the FACEIT match list.
+- **Matches**: just tables, FACEIT stats and the FACEIT match list. The sidebar "Refresh FACEIT"
+  button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - No settings page for now.
 
 `.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`.

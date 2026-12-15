@@ -89,11 +89,12 @@ def test_older_database_is_migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     path = tmp_path / "test.sqlite"
     with Database(path) as old:
         old.matches.upsert_many(USER, [make_match()])
-    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
-    monkeypatch.setitem(schema._MIGRATIONS, 1, "ALTER TABLE matches ADD COLUMN note TEXT;")
+    current = schema.SCHEMA_VERSION
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", current + 1)
+    monkeypatch.setitem(schema._MIGRATIONS, current, "ALTER TABLE matches ADD COLUMN note TEXT;")
     with Database(path) as migrated:
         assert len(migrated.matches.list_all(USER)) == 1  # data kept
-    assert _user_version(path) == 2
+    assert _user_version(path) == current + 1
     assert "note" in _columns(path, "matches")
     Database(path).close()  # already current: nothing is applied twice
 
@@ -101,21 +102,23 @@ def test_older_database_is_migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 def test_missing_migration_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "test.sqlite"
     Database(path).close()
-    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
+    current = schema.SCHEMA_VERSION
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", current + 1)
     with pytest.raises(schema.SchemaVersionError, match="No migration"):
         Database(path)
-    assert _user_version(path) == 1
+    assert _user_version(path) == current
 
 
 def test_failed_migration_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "test.sqlite"
     Database(path).close()
-    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
+    current = schema.SCHEMA_VERSION
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", current + 1)
     broken = "ALTER TABLE matches ADD COLUMN note TEXT; ALTER TABLE missing ADD COLUMN x TEXT;"
-    monkeypatch.setitem(schema._MIGRATIONS, 1, broken)
+    monkeypatch.setitem(schema._MIGRATIONS, current, broken)
     with pytest.raises(sqlite3.OperationalError):
         Database(path)
-    assert _user_version(path) == 1
+    assert _user_version(path) == current
     assert "note" not in _columns(path, "matches")
 
 

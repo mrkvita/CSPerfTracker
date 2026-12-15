@@ -7,6 +7,7 @@ from types import TracebackType
 
 from core.db.connection import Connector
 from core.db.facades.day_facade import DAY_SPEC, DayFacade
+from core.db.facades.elo_facade import ELO_SPEC, EloFacade
 from core.db.facades.match_facade import MATCH_SPEC, MatchFacade
 from core.db.facades.sync_state_facade import SYNC_STATE_SPEC, SyncStateFacade
 from core.db.facades.workout_facade import WORKOUT_SPEC, WorkoutFacade
@@ -30,6 +31,7 @@ class Database:
             self._connector.close()  # don't leave the connection open on a refused file
             raise
         self.matches = MatchFacade(Repository(self._connector, MATCH_SPEC))
+        self.elo = EloFacade(Repository(self._connector, ELO_SPEC))
         workouts = Repository(self._connector, WORKOUT_SPEC)
         self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)
         self.workouts = WorkoutFacade(workouts)

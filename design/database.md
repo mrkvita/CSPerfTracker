@@ -56,6 +56,12 @@ erDiagram
         text last_synced_at "ISO-8601"
     }
 
+    elo_snapshots {
+        text user_id PK "part of primary key"
+        text taken_at PK "ISO-8601, one per refresh"
+        integer elo "FACEIT CS2 Elo at that time"
+    }
+
     days |o..o{ workouts : "same user_id + day"
     days ||..o{ matches : "played_at date = day"
 ```
@@ -83,4 +89,6 @@ erDiagram
 - **Constraints** in the schema: `won` and `coffee` are 0/1, `mood` is 1..5, `recovery` is 0..1,
   counts and minutes are not negative, and `workouts.minutes` is above 0.
 - **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and
-  source, and is not used until the Suunto work (F8).
+  source (written by every refresh since F2).
+- **`elo_snapshots`** gets one row per FACEIT refresh (schema version 2), so Elo can be tracked over
+  time and "Elo change" computed later. The API only gives the current Elo.
