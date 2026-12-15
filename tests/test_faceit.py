@@ -260,6 +260,24 @@ def client_with(response: FakeResponse | Exception) -> tuple[FaceitClient, FakeS
     return FaceitClient("s3cret-key", session=session, sleep=lambda _: None), session
 
 
+def test_client_closes_its_own_session_but_not_an_injected_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed: list[requests.Session] = []
+    monkeypatch.setattr(requests.Session, "close", lambda self: closed.append(self))
+    with FaceitClient("key") as own:
+        pass
+    assert closed == [own._session]  # the one it created
+    closed.clear()
+    injected = requests.Session()
+    with FaceitClient("key", session=injected):
+        pass
+    assert closed == []  # the caller's session stays open
+    with pytest.raises(FaceitError), FaceitClient("key"):
+        raise FaceitError("boom")
+    assert len(closed) == 1  # also closed when the body fails
+
+
 def test_client_sends_key_in_header_and_a_timeout() -> None:
     client, session = client_with(FakeResponse(200, PROFILE))
     assert client.get_player("nick") == PROFILE

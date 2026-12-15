@@ -21,8 +21,11 @@ def refresh_faceit() -> None:
     """Sidebar button action: fetch new FACEIT matches and an Elo snapshot."""
     settings = get_settings()
     try:
-        with st.spinner("Fetching FACEIT matches..."):
-            source = FaceitSource(FaceitClient(settings.faceit_api_key), settings.faceit_nickname)
+        with (
+            st.spinner("Fetching FACEIT matches..."),
+            FaceitClient(settings.faceit_api_key) as client,
+        ):
+            source = FaceitSource(client, settings.faceit_nickname)
             result = refresh_matches(
                 get_database(), source, FACEIT, settings.user_id, datetime.now(UTC)
             )

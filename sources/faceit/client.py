@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
+from types import TracebackType
 from typing import Any
 
 import requests
@@ -34,10 +35,27 @@ class FaceitClient:
     ) -> None:
         if not api_key:
             raise FaceitError("Set FACEIT_API_KEY in .env first.")
+        self._owns_session = session is None  # an injected session stays the caller's to close
         self._session = session or requests.Session()
         self._session.headers.update({"Authorization": f"Bearer {api_key}"})
         self._sleep = sleep
         self._last_request = 0.0
+
+    def close(self) -> None:
+        """Close the connections this client opened (a session passed in is left alone)."""
+        if self._owns_session:
+            self._session.close()
+
+    def __enter__(self) -> FaceitClient:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
 
     def get_player(self, nickname: str) -> Mapping[str, Any]:
         """Player profile: `player_id`, `games.cs2.faceit_elo`, ..."""
