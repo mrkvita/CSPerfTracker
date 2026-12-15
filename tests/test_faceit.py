@@ -7,6 +7,7 @@ import requests
 
 from sources.base import EloSource, MatchSource
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
+from sources.faceit.client import MAX_OFFSET
 from sources.faceit.mapper import parse_match, parse_player
 
 PLAYER_ID = "11111111-2222-3333-4444-555555555555"
@@ -21,9 +22,9 @@ def stats_item(
     finished_ms: int = 1_767_000_000_000,
     overrides: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    base = {
+    base: dict[str, Any] = {
         "Match Id": match_id,
-        "Match Finished At": str(finished_ms),
+        "Match Finished At": finished_ms,  # a number in the real API, unlike the other stats
         "Map": "de_mirage",
         "Rounds": "24",
         "Kills": "20",
@@ -89,19 +90,28 @@ def test_parse_player() -> None:
 
 
 class FakeClient(FaceitClient):
-    """Serves pages of match stats from a list, newest first."""
+    """Serves pages of match stats from a list, newest first, with FACEIT's offset limit."""
 
     def __init__(self, items: list[dict[str, Any]], profile: Mapping[str, Any] = PROFILE) -> None:
         self._items = items
         self._profile = profile
-        self.pages: list[tuple[int, int]] = []
+        self.pages: list[tuple[int, int, int | None]] = []
 
     def get_player(self, nickname: str) -> Mapping[str, Any]:
         return self._profile
 
-    def get_match_stats(self, player_id: str, offset: int, limit: int) -> Mapping[str, Any]:
-        self.pages.append((offset, limit))
-        return {"items": self._items[offset : offset + limit]}
+    def get_match_stats(
+        self, player_id: str, offset: int, limit: int, before_ms: int | None = None
+    ) -> Mapping[str, Any]:
+        self.pages.append((offset, limit, before_ms))
+        if offset > MAX_OFFSET:
+            raise FaceitError("FACEIT returned HTTP 400: Offset cannot be greater than 200.")
+        older = [
+            item
+            for item in self._items
+            if before_ms is None or item["stats"]["Match Finished At"] < before_ms
+        ]
+        return {"items": older[offset : offset + limit]}
 
 
 def newest_first(count: int) -> list[dict[str, Any]]:
@@ -121,7 +131,20 @@ def test_fetch_all_oldest_first_across_pages() -> None:
     assert len(matches) == 250
     assert matches[0].match_id == "m0"
     assert matches[-1].match_id == "m249"
-    assert client.pages == [(0, 100), (100, 100), (200, 100)]
+    assert client.pages == [(0, 100, None), (100, 100, None), (200, 100, None)]
+
+
+def test_history_longer_than_the_offset_limit_is_read_in_windows() -> None:
+    client = FakeClient(newest_first(700))
+    matches = FaceitSource(client, "nick").fetch_matches(None)
+    assert [m.match_id for m in matches] == [f"m{n}" for n in range(700)]  # none lost or doubled
+    assert all(offset <= MAX_OFFSET for offset, _, _ in client.pages)
+    assert any(before is not None for _, _, before in client.pages)
+
+
+def test_exactly_one_full_window_ends_cleanly() -> None:
+    matches = FaceitSource(FakeClient(newest_first(300)), "nick").fetch_matches(None)
+    assert len(matches) == 300
 
 
 def test_fetch_since_stops_at_the_first_older_match() -> None:
@@ -129,7 +152,7 @@ def test_fetch_since_stops_at_the_first_older_match() -> None:
     since = datetime.fromtimestamp(1_767_000_000 + 247 * 3600, UTC)
     matches = FaceitSource(client, "nick").fetch_matches(since)
     assert [m.match_id for m in matches] == ["m247", "m248", "m249"]  # includes the boundary
-    assert client.pages == [(0, 100)]  # didn't read the older pages
+    assert client.pages == [(0, 100, None)]  # didn't read the older pages
 
 
 def test_invalid_items_are_skipped_not_fatal() -> None:
@@ -208,6 +231,21 @@ def test_client_errors_are_readable_and_secret_free(status: int, text: str) -> N
     with pytest.raises(FaceitError, match=text) as info:
         client.get_player("nick")
     assert "s3cret-key" not in str(info.value)
+
+
+def test_client_error_includes_faceits_own_reason() -> None:
+    body = {"errors": [{"message": "Offset cannot be greater than 200.", "code": "err_br0"}]}
+    client, _ = client_with(FakeResponse(400, body))
+    with pytest.raises(FaceitError, match=r"HTTP 400: Offset cannot be greater than 200\."):
+        client.get_player("nick")
+
+
+def test_client_sends_the_before_timestamp_as_to() -> None:
+    client, session = client_with(FakeResponse(200, {"items": []}))
+    client.get_match_stats(PLAYER_ID, 0, 100, before_ms=1_767_000_000_000)
+    client.get_match_stats(PLAYER_ID, 0, 100)
+    assert session.calls[0][1] == {"offset": 0, "limit": 100, "to": 1_767_000_000_000}
+    assert "to" not in session.calls[1][1]
 
 
 def test_client_network_and_json_errors() -> None:

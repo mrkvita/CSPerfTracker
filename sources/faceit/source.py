@@ -10,11 +10,11 @@ import logging
 from datetime import datetime
 
 from core.models import MatchRecord
-from sources.faceit.client import FaceitClient, FaceitError
+from sources.faceit.client import MAX_OFFSET, FaceitClient, FaceitError
 from sources.faceit.mapper import PlayerProfile, parse_match, parse_player
 
 PAGE_SIZE = 100  # the API's maximum
-MAX_PAGES = 50  # cap on one refresh (5000 matches), so a bad response can't loop forever
+MAX_REQUESTS = 50  # cap on one refresh (about 5000 matches), so a bad response can't loop forever
 
 _log = logging.getLogger(__name__)
 
@@ -34,27 +34,41 @@ class FaceitSource:
 
         Includes the match finished exactly at `since`, so storing the result again is harmless
         (the repository upserts on match id).
+
+        FACEIT limits `offset` to `MAX_OFFSET`, so history is read in windows of a few pages;
+        the next window starts before the oldest match of the previous one.
         """
         player_id = self._profile().player_id
         matches: list[MatchRecord] = []
         skipped = 0
-        for page in range(MAX_PAGES):
-            data = self._client.get_match_stats(player_id, page * PAGE_SIZE, PAGE_SIZE)
-            items = data.get("items")
-            if not isinstance(items, list):
-                raise FaceitError("FACEIT returned an unexpected response.")
-            reached_known = False
-            for item in items:
-                match = parse_match(item) if isinstance(item, dict) else None
-                if match is None:
-                    skipped += 1
-                elif since is not None and match.played_at < since:
-                    reached_known = True  # newest first: everything after this is older
+        before_ms: int | None = None
+        requests_made = 0
+        done = False
+        while not done and requests_made < MAX_REQUESTS:
+            oldest_ms: int | None = None
+            for offset in range(0, MAX_OFFSET + 1, PAGE_SIZE):
+                data = self._client.get_match_stats(player_id, offset, PAGE_SIZE, before_ms)
+                requests_made += 1
+                items = data.get("items")
+                if not isinstance(items, list):
+                    raise FaceitError("FACEIT returned an unexpected response.")
+                for item in items:
+                    match = parse_match(item) if isinstance(item, dict) else None
+                    if match is None:
+                        skipped += 1
+                    elif since is not None and match.played_at < since:
+                        done = True  # newest first: everything after this is older
+                        break
+                    else:
+                        matches.append(match)
+                        oldest_ms = round(match.played_at.timestamp() * 1000)
+                if done or len(items) < PAGE_SIZE:
+                    done = True
                     break
-                else:
-                    matches.append(match)
-            if reached_known or len(items) < PAGE_SIZE:
-                break
+            else:  # a full window: continue before its oldest match
+                if oldest_ms is None or (before_ms is not None and oldest_ms >= before_ms):
+                    break  # no progress, don't loop
+                before_ms = oldest_ms
         if skipped:
             _log.warning("Skipped %d FACEIT matches with missing or invalid stats", skipped)
         matches.sort(key=lambda m: m.played_at)

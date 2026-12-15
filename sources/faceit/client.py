@@ -16,6 +16,7 @@ import requests
 
 BASE_URL = "https://open.faceit.com/data/v4"
 GAME = "cs2"
+MAX_OFFSET = 200  # FACEIT answers HTTP 400 for a larger offset
 REQUEST_TIMEOUT_S = 15
 MIN_REQUEST_INTERVAL_S = 0.25  # outbound rate limit
 
@@ -42,11 +43,18 @@ class FaceitClient:
         """Player profile: `player_id`, `games.cs2.faceit_elo`, ..."""
         return self._get_json("/players", {"nickname": nickname, "game": GAME})
 
-    def get_match_stats(self, player_id: str, offset: int, limit: int) -> Mapping[str, Any]:
-        """One page of the player's per-match stats, newest first (`items[].stats`)."""
-        return self._get_json(
-            f"/players/{player_id}/games/{GAME}/stats", {"offset": offset, "limit": limit}
-        )
+    def get_match_stats(
+        self, player_id: str, offset: int, limit: int, before_ms: int | None = None
+    ) -> Mapping[str, Any]:
+        """One page of the player's per-match stats, newest first (`items[].stats`).
+
+        `before_ms` (Unix milliseconds) only returns matches that finished strictly before it.
+        FACEIT rejects an `offset` above `MAX_OFFSET`, so older history is reached with this.
+        """
+        params: dict[str, str | int] = {"offset": offset, "limit": limit}
+        if before_ms is not None:
+            params["to"] = before_ms
+        return self._get_json(f"/players/{player_id}/games/{GAME}/stats", params)
 
     def _get_json(self, path: str, params: Mapping[str, str | int]) -> Mapping[str, Any]:
         wait = MIN_REQUEST_INTERVAL_S - (time.monotonic() - self._last_request)
@@ -68,7 +76,7 @@ class FaceitClient:
         if response.status_code == 429:
             raise FaceitError("FACEIT rate limit reached. Try again in a minute.")
         if not response.ok:
-            raise FaceitError(f"FACEIT returned HTTP {response.status_code}.")
+            raise FaceitError(f"FACEIT returned HTTP {response.status_code}{_reason(response)}.")
         try:
             data = response.json()
         except ValueError:
@@ -76,3 +84,15 @@ class FaceitClient:
         if not isinstance(data, Mapping):
             raise FaceitError("FACEIT returned an unexpected response.")
         return data
+
+
+def _reason(response: requests.Response) -> str:
+    """FACEIT's own explanation (`errors[0].message`) for an error response, e.g. ": Offset ...".
+
+    It's a public API message that contains no secrets; shortened so it stays one readable line.
+    """
+    try:
+        message = response.json()["errors"][0]["message"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
+    return f": {message[:200]}" if isinstance(message, str) and message else ""
