@@ -41,7 +41,11 @@ class FaceitClient:
 
     def get_player(self, nickname: str) -> Mapping[str, Any]:
         """Player profile: `player_id`, `games.cs2.faceit_elo`, ..."""
-        return self._get_json("/players", {"nickname": nickname, "game": GAME})
+        return self._get_json(
+            "/players",
+            {"nickname": nickname, "game": GAME},
+            not_found="FACEIT player not found. Check FACEIT_NICKNAME in .env.",
+        )
 
     def get_match_stats(
         self, player_id: str, offset: int, limit: int, before_ms: int | None = None
@@ -54,9 +58,15 @@ class FaceitClient:
         params: dict[str, str | int] = {"offset": offset, "limit": limit}
         if before_ms is not None:
             params["to"] = before_ms
-        return self._get_json(f"/players/{player_id}/games/{GAME}/stats", params)
+        return self._get_json(
+            f"/players/{player_id}/games/{GAME}/stats",
+            params,
+            not_found="FACEIT has no CS2 match stats for this player.",
+        )
 
-    def _get_json(self, path: str, params: Mapping[str, str | int]) -> Mapping[str, Any]:
+    def _get_json(
+        self, path: str, params: Mapping[str, str | int], not_found: str
+    ) -> Mapping[str, Any]:
         wait = MIN_REQUEST_INTERVAL_S - (time.monotonic() - self._last_request)
         if wait > 0:
             self._sleep(wait)
@@ -72,7 +82,7 @@ class FaceitClient:
         if response.status_code in (401, 403):
             raise FaceitError("FACEIT rejected the API key. Check FACEIT_API_KEY in .env.")
         if response.status_code == 404:
-            raise FaceitError("FACEIT player not found. Check FACEIT_NICKNAME in .env.")
+            raise FaceitError(not_found)
         if response.status_code == 429:
             raise FaceitError("FACEIT rate limit reached. Try again in a minute.")
         if not response.ok:

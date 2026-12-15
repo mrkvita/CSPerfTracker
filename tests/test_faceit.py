@@ -287,6 +287,15 @@ def test_client_errors_are_readable_and_secret_free(status: int, text: str) -> N
     assert "s3cret-key" not in str(info.value)
 
 
+def test_a_404_names_the_endpoint_that_failed() -> None:
+    client, _ = client_with(FakeResponse(404))
+    with pytest.raises(FaceitError, match="FACEIT_NICKNAME"):
+        client.get_player("nick")
+    with pytest.raises(FaceitError, match="no CS2 match stats") as info:
+        client.get_match_stats(PLAYER_ID, 0, 100)
+    assert "FACEIT_NICKNAME" not in str(info.value)  # the player exists, don't blame the nickname
+
+
 def test_client_error_includes_faceits_own_reason() -> None:
     body = {"errors": [{"message": "Offset cannot be greater than 200.", "code": "err_br0"}]}
     client, _ = client_with(FakeResponse(400, body))
