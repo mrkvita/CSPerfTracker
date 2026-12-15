@@ -19,7 +19,7 @@ DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "csperftracker.sqlite"
 # Time zone that stored instants are shown in (the DB itself stores UTC, see core/db/timestamps.py).
 LOCAL_TIMEZONE = "Europe/Prague"
 
-# Single-user for now. Every user-owned table already carries user_id (see core/db.py).
+# Single-user for now. Every user-owned table already carries user_id (see core/db/schema.py).
 DEFAULT_USER_ID = "local"
 
 
