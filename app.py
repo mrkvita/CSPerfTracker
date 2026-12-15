@@ -12,6 +12,7 @@ import streamlit as st
 from core.markdown import literal
 from core.refresh import refresh_matches
 from core.runtime import get_database, get_settings
+from core.theme import apply_theme
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
 
 FACEIT = "faceit"
@@ -37,6 +38,7 @@ def refresh_faceit() -> None:
 
 st.set_page_config(page_title="CS2 performance tracker", layout="wide")
 get_database()  # shared setup: DB is ready before any page runs
+apply_theme()
 
 with st.sidebar:
     if st.button("Refresh FACEIT", width="stretch"):
@@ -46,8 +48,8 @@ with st.sidebar:
         st.caption(f"Last refresh: {last_sync:%Y-%m-%d %H:%M}")
 
 pages = [
-    st.Page("views/stats.py", title="Stats", default=True),
-    st.Page("views/health.py", title="Health"),
-    st.Page("views/matches.py", title="Matches"),
+    st.Page("views/stats.py", title="Stats", icon=":material/query_stats:", default=True),
+    st.Page("views/health.py", title="Health", icon=":material/monitor_heart:"),
+    st.Page("views/matches.py", title="Matches", icon=":material/sports_esports:"),
 ]
 st.navigation(pages).run()

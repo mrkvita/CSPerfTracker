@@ -8,7 +8,7 @@ from sources.manual.row import SLEEP_FIELDS, DayRow
 MOOD_RANGE = (1, 5)
 MAX_WARMUP_MIN = 240  # minutes of deathmatch before playing
 MAX_WORKOUT_MIN = 600  # per workout type and day
-MAX_SLEEP_HOURS = 16.0  # longer is almost certainly a typo (e.g. AM/PM mixed up)
+MAX_SLEEP_HOURS = 16.0  # longer is almost certainly a typo (e.g. 07:00 typed instead of 19:00)
 
 
 class ManualInputError(ValueError):

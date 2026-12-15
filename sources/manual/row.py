@@ -33,7 +33,12 @@ _EDITABLE = tuple(f.name for f in fields(DayRow) if f.name != "day")
 
 
 def _clock(value: datetime | None) -> time | None:
-    return None if value is None else value.astimezone(LOCAL_TZ).time()
+    # to the minute: that is what the table shows, so an untouched cell compares equal
+    return (
+        None
+        if value is None
+        else value.astimezone(LOCAL_TZ).time().replace(second=0, microsecond=0)
+    )
 
 
 def row_from_record(record: DayRecord) -> DayRow:

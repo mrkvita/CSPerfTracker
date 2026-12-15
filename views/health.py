@@ -1,14 +1,17 @@
 """Health page (wireframe p.1): where health data is entered.
 
-Editable table, one row per day (newest first), columns:
+Summary cards over all days, then an editable table, one row per day (newest first), columns:
 fall asleep | wake-up | sleep duration | coffee | workouts (endurance, strength) | mood | warm-up
-Suunto fills sleep + workouts when synced; every cell stays editable by hand. Edits are saved
-with the button below the table, all at once.
+Suunto fills sleep + workouts when synced; every cell stays editable by hand. The table is paged
+(days per page picked above it, page controls below it) and empty days can be hidden. Edits are
+saved with the button below the table, all at once.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, time, timedelta
+from math import ceil
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -19,30 +22,87 @@ from core.config import LOCAL_TIMEZONE
 from core.daily_log import load_rows, save_rows
 from core.markdown import literal
 from core.runtime import get_database, get_settings
-from sources.manual import DayRow, ManualInputError
+from sources.manual import DayRow, ManualInputError, parse_clock_time
 
-DEFAULT_DAYS = 30
+SLEEP_HELP = (
+    "24-hour time, like 8:30 or 23:15. Put both on the day you woke up: 03:00 and 11:00 is "
+    "sleeping from 03:00 to 11:00 that day; 23:30 and 07:00 is from 23:30 the evening before "
+    "until 07:00."
+)
+ROW_HEIGHT = 42  # px, table rows (and header)
+MAX_TABLE_HEIGHT = 720  # px; a longer page scrolls
+TABLE_SLACK = 4  # px, borders
+PAGE_SIZES = (7, 14, 30, 60, 90)  # days per page; the first page is the latest days
+DEFAULT_PAGE_SIZE = 30
 COFFEE_OPTIONS = {True: "Yes", False: "No"}
+MOOD_OPTIONS = {
+    1: "😞 Very bad",
+    2: "🙁 Bad",
+    3: "😐 Normal",
+    4: "🙂 Good",
+    5: "😄 Very good",
+}
+_MOOD_BY_LABEL = {label: value for value, label in MOOD_OPTIONS.items()}
+_SLEEP_GOOD_H = 7.0
+_SLEEP_OK_H = 6.0
 
 
 def _none_if_missing(value: Any) -> Any:  # noqa: ANN401 (a cell of any type, as pandas gives it)
     return None if pd.isna(value) else value
 
 
-def _to_frame(rows: list[DayRow], sleep_hours: dict[date, float | None]) -> pd.DataFrame:
+def _sleep_level(hours: float) -> str:
+    """ "good", "ok" or "bad": names the CSS colour (table cell and summary card) for a sleep."""
+    if hours >= _SLEEP_GOOD_H:
+        return "good"
+    return "ok" if hours >= _SLEEP_OK_H else "bad"
+
+
+# text color, fill: the theme's neon cyan (good), violet (ok) and pink (bad)
+_SLEEP_COLORS = {
+    "good": ("#22e5ff", "rgba(34, 229, 255, 0.15)"),
+    "ok": ("#b57bff", "rgba(181, 123, 255, 0.16)"),
+    "bad": ("#ff3d9a", "rgba(255, 61, 154, 0.17)"),
+}
+
+
+def _sleep_style(hours: object) -> str:
+    if not isinstance(hours, float) or pd.isna(hours):
+        return ""
+    color, fill = _SLEEP_COLORS[_sleep_level(hours)]
+    return f"color: {color}; background-color: {fill}; font-weight: 700"
+
+
+def _clock_text(value: time | None) -> str | None:
+    return None if value is None else f"{value:%H:%M}"
+
+
+def _to_frame(rows: list[DayRow], hours: list[float | None]) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "Day": [r.day for r in rows],
-            "Fall asleep": [r.bedtime for r in rows],
-            "Wake up": [r.wake_time for r in rows],
-            "Sleep (h)": [sleep_hours.get(r.day) for r in rows],
+            "Fall asleep": [_clock_text(r.bedtime) for r in rows],
+            "Wake up": [_clock_text(r.wake_time) for r in rows],
+            "Sleep (h)": pd.array(hours, dtype="Float64"),
             "Coffee": [None if r.coffee is None else COFFEE_OPTIONS[r.coffee] for r in rows],
             "Endurance (min)": pd.array([r.endurance_min for r in rows], dtype="Int64"),
             "Strength (min)": pd.array([r.strength_min for r in rows], dtype="Int64"),
-            "Mood": pd.array([r.mood for r in rows], dtype="Int64"),
+            "Mood": [None if r.mood is None else MOOD_OPTIONS[r.mood] for r in rows],
             "Warm-up (min)": pd.array([r.warmup_min for r in rows], dtype="Int64"),
         }
     )
+
+
+def _clock_time(value: Any, label: str, errors: list[str]) -> time | None:  # noqa: ANN401
+    """A table cell (text typed by the user) as a clock time; bad text is reported."""
+    value = _none_if_missing(value)
+    if value is None:
+        return None
+    try:
+        return parse_clock_time(str(value))
+    except ValueError as exc:
+        errors.append(f"{label}: {exc}")
+        return None
 
 
 def _whole_number(value: Any, label: str, errors: list[str]) -> int | None:  # noqa: ANN401
@@ -63,13 +123,14 @@ def _from_frame(frame: pd.DataFrame) -> list[DayRow]:
         day: date = r["Day"]
         label = day.isoformat()
         coffee = _none_if_missing(r["Coffee"])
+        mood = _none_if_missing(r["Mood"])
         rows.append(
             DayRow(
                 day=day,
-                bedtime=_none_if_missing(r["Fall asleep"]),
-                wake_time=_none_if_missing(r["Wake up"]),
+                bedtime=_clock_time(r["Fall asleep"], f"{label}: Fall asleep", errors),
+                wake_time=_clock_time(r["Wake up"], f"{label}: Wake up", errors),
                 coffee=None if coffee is None else coffee == COFFEE_OPTIONS[True],
-                mood=_whole_number(r["Mood"], f"{label}: Mood", errors),
+                mood=None if mood is None else _MOOD_BY_LABEL[mood],
                 warmup_min=_whole_number(r["Warm-up (min)"], f"{label}: Warm-up", errors),
                 endurance_min=_whole_number(r["Endurance (min)"], f"{label}: Endurance", errors),
                 strength_min=_whole_number(r["Strength (min)"], f"{label}: Strength", errors),
@@ -80,67 +141,241 @@ def _from_frame(frame: pd.DataFrame) -> list[DayRow]:
     return rows
 
 
+def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) -> None:
+    """Metric cards over all the days given (not just the page on screen)."""
+    logged = sum(1 for r in rows if r != DayRow(day=r.day))
+    sleeps = [h for h in stored_sleep.values() if h is not None]
+    moods = [r.mood for r in rows if r.mood is not None]
+    coffee = [r.coffee for r in rows if r.coffee is not None]
+    workout_min = sum((r.endurance_min or 0) + (r.strength_min or 0) for r in rows)
+    avg_sleep = sum(sleeps) / len(sleeps) if sleeps else None
+    avg_mood = round(sum(moods) / len(moods)) if moods else None
+    # (key, label, value): the key becomes the CSS class `st-key-card-<key>` that colors the card;
+    # sleep and mood add their level (good / ok / bad, 1..5) so the color follows the value
+    cards = [
+        ("days", "Days logged", f"{logged} / {len(rows)}"),
+        (
+            "sleep" if avg_sleep is None else f"sleep-{_sleep_level(avg_sleep)}",
+            "Avg sleep",
+            "–" if avg_sleep is None else f"{avg_sleep:.1f} h",
+        ),
+        (
+            "mood" if avg_mood is None else f"mood-{avg_mood}",
+            "Avg mood",
+            "–" if avg_mood is None else MOOD_OPTIONS[avg_mood],
+        ),
+        ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
+        ("workout", "Workout time", f"{workout_min} min"),
+    ]
+    for column, (key, label, value) in zip(st.columns(len(cards)), cards, strict=True):
+        with column, st.container(border=True, key=f"card-{key}"):
+            st.metric(label, value, border=False)
+
+
 db = get_database()
 user_id = get_settings().user_id
 today = datetime.now(ZoneInfo(LOCAL_TIMEZONE)).date()
 
-st.title("Health")
-if message := st.session_state.pop(
-    "health_saved", None
-):  # set before the rerun that follows a save
-    st.success(message)
 
-picked = st.date_input(
-    "Days shown",
-    value=(today - timedelta(days=DEFAULT_DAYS - 1), today),
-    max_value=today,
-    format="YYYY-MM-DD",
-)
-if len(picked) != 2:  # a range is still being picked
-    st.stop()
-start, end = picked
+def _first_day(today: date) -> date:
+    """The oldest day worth showing: the first stored day or match, at least a month back."""
+    candidates = [today - timedelta(days=DEFAULT_PAGE_SIZE - 1)]
+    stored = db.days.list_range(user_id, date.min, today)
+    candidates += [d.day for d in stored[:1]]
+    candidates += [m.played_at.date() for m in db.matches.list_all(user_id)[:1]]
+    return min(candidates)
 
-original = load_rows(db, user_id, start, end)
-sleep_hours = {d.day: d.sleep_hours for d in db.days.list_range(user_id, start, end)}
-shown = _to_frame(original, sleep_hours)
 
-with st.form("health"):
-    edited = st.data_editor(
-        shown,
-        hide_index=True,
-        num_rows="fixed",
-        width="stretch",
-        disabled=["Day", "Sleep (h)"],
-        column_config={
-            "Day": st.column_config.DateColumn(format="ddd YYYY-MM-DD"),
-            "Fall asleep": st.column_config.TimeColumn(
-                format="HH:mm", step=60, help="The night before: 23:30 is the evening before."
-            ),
-            "Wake up": st.column_config.TimeColumn(format="HH:mm", step=60),
-            "Sleep (h)": st.column_config.NumberColumn(
-                format="%.1f", help="Calculated from fall asleep and wake up, after saving."
-            ),
-            "Coffee": st.column_config.SelectboxColumn(options=list(COFFEE_OPTIONS.values())),
-            "Endurance (min)": st.column_config.NumberColumn(min_value=0, max_value=600, step=1),
-            "Strength (min)": st.column_config.NumberColumn(min_value=0, max_value=600, step=1),
-            "Mood": st.column_config.NumberColumn(
-                min_value=1, max_value=5, step=1, format="%d", help="1 (bad) to 5 (great)"
-            ),
-            "Warm-up (min)": st.column_config.NumberColumn(
-                min_value=0, max_value=240, step=1, help="Minutes of deathmatch before playing"
-            ),
-        },
+def _flash(show: Callable[..., object], text: str, icon: str) -> None:
+    """Show a message that fades out by itself after a few seconds (see assets/style.css).
+
+    Every message gets a new key, so its element is new and the fade-out starts afresh.
+    """
+    count = st.session_state["health_flash"] = st.session_state.get("health_flash", 0) + 1
+    with st.container(key=f"flash-{count}"):
+        show(text, icon=icon)
+
+
+def _first_page() -> None:
+    st.session_state["health_page"] = 1
+
+
+def _go_to(page: int) -> None:
+    st.session_state["health_page"] = page
+
+
+st.title(":material/monitor_heart: Health")
+st.caption("Fill in your day, then press **Save**. Suunto values (when synced) show up here too.")
+first_day = _first_day(today)
+all_rows = load_rows(db, user_id, first_day, today)
+stored_sleep = {d.day: d.sleep_hours for d in db.days.list_range(user_id, first_day, today)}
+_show_summary(all_rows, stored_sleep)
+
+with st.container(border=True, key="daily-log"):
+    title_column, size_label, size_column, hide_column = st.columns(
+        [6, 1.6, 1.2, 2.2], vertical_alignment="center"
     )
-    submitted = st.form_submit_button("Save", type="primary")
+    title_column.subheader(":material/edit_calendar: Daily log")
+    with size_label.container(key="size-label"):
+        st.markdown("Days per page")
+    size = size_column.selectbox(
+        "Days per page",
+        PAGE_SIZES,
+        label_visibility="collapsed",
+        index=PAGE_SIZES.index(DEFAULT_PAGE_SIZE),
+        key="health_size",
+        on_change=_first_page,
+        width="stretch",
+    )
+    hide_empty = hide_column.checkbox(
+        "Hide empty days",
+        key="health_hide_empty",
+        on_change=_first_page,
+        help="Days with nothing entered are left out of the table (today always stays).",
+    )
 
-if submitted:
-    try:
-        saved = save_rows(db, user_id, original, _from_frame(edited))
-    except ManualInputError as exc:
-        for message in exc.errors:
-            st.error(literal(message))
-    else:
-        if saved:
-            st.session_state["health_saved"] = f"Saved {saved} day{'s' if saved != 1 else ''}."
-            st.rerun()  # reload the table from the database (and reset the editor's edits)
-        st.info("Nothing changed.")
+    # Days to page through (newest first); an empty day has nothing in any editable column.
+    visible = [
+        r for r in all_rows if not (hide_empty and r.day != today and r == DayRow(day=r.day))
+    ]
+    pages = max(1, ceil(len(visible) / size))
+    page = min(max(1, st.session_state.get("health_page", 1)), pages)
+    st.session_state["health_page"] = page  # (clamped: the size or the filter may have shrunk it)
+    original = visible[(page - 1) * size : page * size]
+
+    shown = _to_frame(original, [stored_sleep.get(r.day) for r in original])
+    # fit the table to its rows (plus the header), so few rows leave no empty space below
+    table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
+    with st.form("health", border=False):
+        edited = st.data_editor(
+            shown.style.map(_sleep_style, subset=["Sleep (h)"]),
+            hide_index=True,
+            num_rows="fixed",
+            width="stretch",
+            height=table_height,
+            row_height=ROW_HEIGHT,
+            disabled=["Day", "Sleep (h)"],
+            column_config={
+                "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
+                "Fall asleep": st.column_config.TextColumn(
+                    "Fall asleep",
+                    max_chars=8,
+                    help=SLEEP_HELP,
+                ),
+                "Wake up": st.column_config.TextColumn("Wake up", max_chars=8, help=SLEEP_HELP),
+                "Sleep (h)": st.column_config.NumberColumn(
+                    "Sleep (h)",
+                    format="%.1f",
+                    help="Calculated from fall asleep and wake up, after saving.",
+                ),
+                "Coffee": st.column_config.SelectboxColumn(
+                    "Coffee",
+                    options=list(COFFEE_OPTIONS.values()),
+                    required=False,  # (True would stop the mouse from picking an option)
+                    width="small",
+                ),
+                "Endurance (min)": st.column_config.NumberColumn(
+                    "Endurance (min)", min_value=0, max_value=600, step=1
+                ),
+                "Strength (min)": st.column_config.NumberColumn(
+                    "Strength (min)", min_value=0, max_value=600, step=1
+                ),
+                "Mood": st.column_config.SelectboxColumn(
+                    "Mood",
+                    options=list(MOOD_OPTIONS.values()),
+                    required=False,  # (True would stop the mouse from picking an option)
+                    width="medium",
+                ),
+                "Warm-up (min)": st.column_config.NumberColumn(
+                    "Warm-up (min)",
+                    min_value=0,
+                    max_value=240,
+                    step=1,
+                    help="Minutes of deathmatch before playing",
+                ),
+            },
+        )
+        submitted = st.form_submit_button(
+            "Save changes", type="primary", icon=":material/save:", width="stretch"
+        )
+
+    # Messages under the Save button. "Saved" comes from the rerun that follows a save.
+    if saved_message := st.session_state.pop("health_saved", None):
+        _flash(st.success, saved_message, ":material/check_circle:")
+    if submitted:
+        try:
+            saved = save_rows(db, user_id, original, _from_frame(edited))
+        except ManualInputError as exc:
+            for message in exc.errors:  # stay until the next save: they need reading
+                st.error(literal(message), icon=":material/error:")
+        else:
+            if saved:
+                st.session_state["health_saved"] = f"Saved {saved} day{'s' if saved != 1 else ''}."
+                st.rerun()  # reload the table from the database (and reset the editor's edits)
+            _flash(st.info, "Nothing changed.", ":material/info:")
+
+    # Page controls under the table. (Unsaved edits are lost when the page changes.)
+    # A horizontal container, not columns: columns stack on a phone, this stays one row.
+    with st.container(
+        horizontal=True,
+        horizontal_alignment="center",
+        vertical_alignment="center",
+        wrap=False,
+        gap="xsmall",
+        key="pager",
+    ):
+        st.button(
+            "",
+            icon=":material/first_page:",
+            key="health_first",
+            disabled=page == 1,
+            on_click=_go_to,
+            args=(1,),
+            width="content",
+            help="First page",
+        )
+        st.button(
+            "",
+            icon=":material/chevron_left:",
+            key="health_prev",
+            disabled=page == 1,
+            on_click=_go_to,
+            args=(page - 1,),
+            width="content",
+            help="Previous page",
+        )
+        st.number_input(
+            "Page",
+            min_value=1,
+            max_value=pages,
+            step=1,
+            key="health_page",
+            label_visibility="collapsed",
+            width=84,
+        )
+        st.markdown(f"of **{pages}**", width="content")
+        st.button(
+            "",
+            icon=":material/chevron_right:",
+            key="health_next",
+            disabled=page == pages,
+            on_click=_go_to,
+            args=(page + 1,),
+            width="content",
+            help="Next page",
+        )
+        st.button(
+            "",
+            icon=":material/last_page:",
+            key="health_last",
+            disabled=page == pages,
+            on_click=_go_to,
+            args=(pages,),
+            width="content",
+            help="Last page",
+        )
+    st.caption(
+        f"Showing {len(original)} of {len(visible)} days"
+        + (f" ({len(all_rows) - len(visible)} empty hidden)" if hide_empty else "")
+        + ". Save before changing page."
+    )

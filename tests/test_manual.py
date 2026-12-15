@@ -84,3 +84,21 @@ def test_implausibly_long_sleep_is_reported() -> None:
 def test_unchanged_fields_are_not_validated() -> None:
     odd = DayRow(DAY, mood=9, coffee=True)  # e.g. old data
     assert validate(odd, frozenset({"coffee"})) == []
+
+
+def test_stored_times_are_shown_to_the_minute() -> None:
+    record = day_record(DayRow(DAY, bedtime=time(23, 0), wake_time=time(7, 0)))
+    assert record.bedtime is not None
+    record.bedtime = record.bedtime.replace(second=40, microsecond=5)
+    assert row_from_record(record).bedtime == time(23, 0)
+
+
+def test_late_night_sleep_belongs_to_the_wake_up_day() -> None:
+    # asleep 03:00, up 11:00 on the 10th: 8 hours, all on the 10th
+    bedtime, wake = sleep_times(DayRow(DAY, bedtime=time(3, 0), wake_time=time(11, 0)))
+    assert bedtime == datetime(2026, 3, 10, 3, 0, tzinfo=PRAGUE)
+    assert wake == datetime(2026, 3, 10, 11, 0, tzinfo=PRAGUE)
+    assert (
+        validate(DayRow(DAY, bedtime=time(3, 0), wake_time=time(11, 0)), frozenset({"bedtime"}))
+        == []
+    )
