@@ -228,16 +228,23 @@ core/db/                 # storage: generic Repository[T] + TableSpec (repositor
                          # entity in facades/ (match_/day_/workout_/elo_/sync_state_facade.py),
                          # database.py (wiring), connection.py (the one connection), schema.py
 core/refresh.py          # refresh use case: any MatchSource (+ optional EloSource) -> DB, source-agnostic
+core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
+core/theme.py            # injects assets/style.css (static file; called from app.py)
 sources/base.py          # MatchSource / DaySource protocols
 sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (payload -> records),
                          # source.py (FaceitSource, implements MatchSource + EloSource)
-sources/leetify.py  sources/suunto.py  sources/manual.py
+sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord/WorkoutRecord),
+                         # parsing.py (typed clock times), validation.py
+sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manual/ when built
+                         # (every source gets its own folder)
 analysis/correlate.py  analysis/summary.py   # summary = overall stats table of the Matches page
+assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
 tests/
 .env.example  requirements.txt  pyproject.toml (tool config)  .gitignore
+.streamlit/config.toml   # app-wide dark theme (colors, fonts, radii); needs an app restart to change
 ```
 
 ### Pages (from `design/wireframe.pdf`)
@@ -245,8 +252,25 @@ tests/
   the correlation graphs: health-metric dropdown, date range picker, performance-metric dropdown, chart
   (line over time by default, switch to scatter + trendline). Clicking a day in the chart opens a day
   detail section (that day's performance + health metrics and a small graph).
-- **Health**: editable table, one row per day; columns are the manual inputs (fall asleep, wake-up,
-  sleep duration, coffee, workouts, mood, warm-up min). Suunto pre-fills what it can.
+- **Health**: summary cards over all days (days logged, avg sleep, avg mood, coffee days, workout
+  time; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
+  and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
+  first, paged; page controls under it), the Save button and fading messages under that.
+  Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
+  min). Suunto pre-fills what it can.
+  - Times are typed as 24-hour text (`8:30`, `830`, `23:15`, `8h30`; see `sources/manual/parsing.py`).
+    The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
+    (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.
+  - Workouts are two columns (endurance min, strength min) that become one manual workout each.
+  - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
+    as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
+    from picking an option.
+  - The table is inside a form: Save writes only the fields that changed (those become manual,
+    protected from syncs). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h)
+    saves nothing and lists the problems. Changing page or page size discards unsaved edits.
+  - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
+    would have to be rebuilt on every change, which breaks editing other columns (tried, dropped).
+  - "Saved" / "Nothing changed" fade out by themselves (`flash-*` keys + CSS); errors stay.
 - **Matches**: just tables, FACEIT stats and the FACEIT match list. The sidebar "Refresh FACEIT"
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - No settings page for now.

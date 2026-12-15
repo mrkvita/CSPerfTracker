@@ -1,0 +1,177 @@
+/* Gamer look on top of .streamlit/config.toml. Static file: no user data ever goes in here. */
+
+/* backdrop: neon glows in the corners */
+.stApp {
+  background:
+    radial-gradient(1100px 560px at 88% -8%, rgba(157, 77, 255, 0.24), transparent 60%),
+    radial-gradient(900px 520px at -8% 6%, rgba(34, 229, 255, 0.13), transparent 55%),
+    radial-gradient(800px 500px at 50% 112%, rgba(255, 61, 154, 0.10), transparent 60%),
+    #0a0a12;
+}
+
+/* page title: gradient text */
+h1 {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #22e5ff 0%, #9d4dff 55%, #ff3d9a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* section headings */
+h2, h3,
+[data-testid="stHeading"] h2,
+[data-testid="stHeading"] h3 {
+  color: #22e5ff !important;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-shadow: 0 0 14px rgba(34, 229, 255, 0.35);
+}
+
+/* widget labels and captions */
+[data-testid="stWidgetLabel"] p {
+  color: #a7b0ff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.st-key-size-label p {
+  color: #a7b0ff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: right;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+[data-testid="stCaptionContainer"] {
+  color: #8d93c4;
+}
+
+/* metric cards: one accent color each (keys set in views/health.py) */
+[class*="st-key-card-"] {
+  --accent: #22e5ff;
+  border: 1px solid var(--accent) !important;
+  border-radius: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 20%, #11111f), #11111f 72%);
+  box-shadow:
+    0 0 20px color-mix(in srgb, var(--accent) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: all 0.3s ease;
+}
+[class*="st-key-card-"]:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 100%, #fff 18%) !important;
+  filter: brightness(1.12);
+  box-shadow:
+    0 0 30px color-mix(in srgb, var(--accent) 45%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.st-key-card-days    { --accent: #22e5ff; }
+.st-key-card-sleep   { --accent: #b57bff; }
+.st-key-card-mood    { --accent: #ff3d9a; }
+.st-key-card-coffee  { --accent: #ffb020; }
+.st-key-card-workout { --accent: #2bff88; }
+/* sleep: cyan (good) / violet (ok) / pink (bad) by the average (same thresholds as the table) */
+.st-key-card-sleep-good { --accent: #22e5ff; }
+.st-key-card-sleep-ok   { --accent: #b57bff; }
+.st-key-card-sleep-bad  { --accent: #ff3d9a; }
+/* mood: 1 (very bad) .. 5 (very good), pink through violet and blue to cyan */
+.st-key-card-mood-1 { --accent: #ff3d9a; }
+.st-key-card-mood-2 { --accent: #d84fe0; }
+.st-key-card-mood-3 { --accent: #a56bff; }
+.st-key-card-mood-4 { --accent: #5aa9ff; }
+.st-key-card-mood-5 { --accent: #22e5ff; }
+[class*="st-key-card-"] [data-testid="stMetricLabel"] p {
+  color: #d3d7ff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+[class*="st-key-card-"] [data-testid="stMetricValue"] {
+  color: var(--accent);
+  font-weight: 800;
+  /* a drop-shadow filter, not text-shadow: the latter is cut to the value's box (a visible square) */
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent));
+  /* same height whatever the value (an emoji line is taller), so all cards are equal */
+  display: flex;
+  align-items: center;
+  height: 2.9rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+[class*="st-key-card-"] {
+  height: 7.4rem;
+}
+.st-key-card-mood-1 [data-testid="stMetricValue"],
+.st-key-card-mood-2 [data-testid="stMetricValue"],
+.st-key-card-mood-3 [data-testid="stMetricValue"],
+.st-key-card-mood-4 [data-testid="stMetricValue"],
+.st-key-card-mood-5 [data-testid="stMetricValue"] {
+  font-size: 1.7rem;
+}
+
+/* the daily-log card (controls, table and page controls) */
+.st-key-daily-log {
+  border: 1px solid #3a2f7a !important;
+  border-radius: 16px;
+  background: rgba(21, 21, 39, 0.72);
+  box-shadow: 0 0 34px rgba(157, 77, 255, 0.16);
+}
+
+/* primary buttons */
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"] {
+  background: linear-gradient(90deg, #7c3aed, #ff3d9a);
+  border: 0;
+  color: #fff;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 16px rgba(255, 61, 154, 0.35);
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
+}
+[data-testid="stBaseButton-primary"]:hover,
+[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+  box-shadow: 0 0 26px rgba(255, 61, 154, 0.65);
+  transform: translateY(-1px);
+}
+
+/* sidebar */
+[data-testid="stSidebar"] {
+  border-right: 1px solid #2f2d5c;
+  box-shadow: 4px 0 28px rgba(157, 77, 255, 0.12);
+}
+
+/* the table's dropdowns have a blank entry for "no value": label it */
+[role="option"]:empty::before {
+  content: "None";
+}
+
+/* page controls: compact, so the whole row fits a phone */
+.st-key-pager button {
+  min-width: 2.4rem;
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+
+/* on a phone the controls stack: left-align the label */
+@media (max-width: 640px) {
+  .st-key-size-label p {
+    text-align: left;
+  }
+}
+
+/* messages that fade out by themselves: shown ~4 s, then fade and collapse (views/health.py) */
+[class*="st-key-flash-"] {
+  animation: flash-out 5s ease forwards;
+  overflow: hidden;
+}
+@keyframes flash-out {
+  0%, 80% { opacity: 1; max-height: 6rem; }
+  100% { opacity: 0; max-height: 0; margin: 0; padding: 0; visibility: hidden; }
+}
