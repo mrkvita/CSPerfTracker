@@ -1,7 +1,10 @@
 """Table definitions. Every user-owned table carries `user_id`.
 
-SQLite has no native date/time types: dates and datetimes are stored as ISO-8601 text, which
-keeps the UTC offset, sorts chronologically and round-trips through `datetime.fromisoformat`.
+SQLite has no native date/time types, everything is text:
+- dates (`day`) are plain ISO dates, which sort chronologically;
+- instants (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are UTC text in one fixed
+  layout, so text order is time order. A text that kept each source's own offset would NOT sort
+  by time (02:30+02:00 is earlier than 02:15+01:00). See core/db/timestamps.py.
 """
 
 from __future__ import annotations

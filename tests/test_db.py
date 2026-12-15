@@ -1,8 +1,9 @@
 import sqlite3
 import threading
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -382,6 +383,70 @@ def test_sync_replaces_older_synced_workouts(db: Database) -> None:
     db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 40)])
     assert db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 55)]) is True
     assert db.workouts.list_range(USER, DAY, DAY) == [_suunto(DAY, "endurance", 55)]
+
+
+def test_latest_match_is_chosen_by_instant_not_by_text(db: Database) -> None:
+    # Around the autumn DST change: 02:30+02:00 is 00:30Z, 02:15+01:00 is 01:15Z (later).
+    earlier = make_match(
+        "earlier", played_at=datetime(2026, 10, 25, 2, 30, tzinfo=timezone(timedelta(hours=2)))
+    )
+    later = make_match(
+        "later", played_at=datetime(2026, 10, 25, 2, 15, tzinfo=timezone(timedelta(hours=1)))
+    )
+    db.matches.upsert_many(USER, [later, earlier])
+    assert [m.match_id for m in db.matches.list_all(USER)] == ["earlier", "later"]
+    latest = db.matches.latest_played_at(USER)
+    assert latest is not None
+    # Compare in UTC: Python never treats a datetime in a repeated DST hour as equal to one
+    # with a different tzinfo (PEP 495).
+    assert latest.astimezone(UTC) == later.played_at.astimezone(UTC)
+
+
+def test_matches_from_different_zones_sort_together(db: Database) -> None:
+    utc_match = make_match("utc", played_at=datetime(2026, 7, 1, 18, 0, tzinfo=UTC))
+    prague_match = make_match(
+        "prague", played_at=datetime(2026, 7, 1, 19, 30, tzinfo=ZoneInfo("Europe/Prague"))
+    )
+    db.matches.upsert_many(USER, [prague_match, utc_match])  # 17:30Z and 18:00Z
+    assert [m.match_id for m in db.matches.list_all(USER)] == ["prague", "utc"]
+
+
+def test_times_are_returned_in_local_time_zone(db: Database) -> None:
+    db.matches.upsert_many(USER, [make_match(played_at=datetime(2026, 7, 1, 18, 0, tzinfo=UTC))])
+    played_at = db.matches.list_all(USER)[0].played_at
+    assert played_at.tzinfo == ZoneInfo("Europe/Prague")
+    assert (played_at.hour, played_at.utcoffset()) == (20, timedelta(hours=2))  # summer time
+    db.days.save_manual(
+        USER,
+        DayRecord(day=DAY, bedtime=datetime(2026, 7, 1, 21, 0, tzinfo=UTC)),
+        ["bedtime"],
+    )
+    bedtime = db.days.get(USER, DAY)
+    assert bedtime is not None
+    assert bedtime.bedtime is not None
+    assert bedtime.bedtime.tzinfo == ZoneInfo("Europe/Prague")
+    assert bedtime.bedtime.hour == 23
+
+
+def test_naive_datetimes_are_rejected(db: Database) -> None:
+    naive = datetime(2026, 12, 1, 20, 0)
+    with pytest.raises(ValueError, match="Naive"):
+        db.matches.upsert_many(USER, [make_match(played_at=naive)])
+    with pytest.raises(ValueError, match="Naive"):
+        db.days.save_manual(USER, DayRecord(day=DAY, bedtime=naive), ["bedtime"])
+    with pytest.raises(ValueError, match="Naive"):  # not a TypeError from mixing with aware
+        db.days.merge_synced(
+            USER,
+            [
+                DayRecord(
+                    day=DAY, bedtime=naive, wake_time=datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
+                )
+            ],
+        )
+    with pytest.raises(ValueError, match="Naive"):
+        db.sync_state.set_last_sync(USER, "suunto", naive)
+    assert db.matches.list_all(USER) == []
+    assert db.days.get(USER, DAY) is None
 
 
 def test_sync_state(db: Database) -> None:

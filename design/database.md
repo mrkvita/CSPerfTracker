@@ -73,7 +73,10 @@ erDiagram
   `manual` row is never touched by a sync; saving manual workouts replaces the whole day.
 - **`user_id`** is on every table and in every query, so the app is ready for several users.
   There is no `users` table yet; it comes with login if the app goes public.
-- **Dates and times** are ISO-8601 text (SQLite has no date type).
+- **Dates and times** are text (SQLite has no date type). `day` is a plain ISO date. Instants
+  (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are stored as UTC in one fixed layout, so
+  text order is time order. They are converted to Europe/Prague on read, and naive datetimes are
+  rejected.
 - **Constraints** in the schema: `won` and `coffee` are 0/1, `mood` is 1..5, `recovery` is 0..1,
   counts and minutes are not negative, and `workouts.minutes` is above 0.
 - **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and

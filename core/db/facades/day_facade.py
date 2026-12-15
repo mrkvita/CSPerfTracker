@@ -21,6 +21,7 @@ from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from core.db.repository import Repository, TableSpec
+from core.db.timestamps import from_db, require_aware, to_db
 from core.models import DayRecord, WorkoutRecord
 
 # Fields the user can enter by hand. Only these are tracked in `manual_fields`.
@@ -80,20 +81,27 @@ def _workout_only_day(day: date, workouts: Sequence[WorkoutRecord]) -> DayRecord
     return DayRecord(day=day, source=source)
 
 
-def _opt_iso(value: datetime | None) -> str | None:
-    return None if value is None else value.isoformat()
+def _opt_to_db(value: datetime | None) -> str | None:
+    return None if value is None else to_db(value)
 
 
-def _opt_datetime(value: str | None) -> datetime | None:
-    return None if value is None else datetime.fromisoformat(value)
+def _opt_from_db(value: str | None) -> datetime | None:
+    return None if value is None else from_db(value)
+
+
+def _require_aware_times(record: DayRecord) -> None:
+    """Reject naive bedtime/wake_time up front (they can't be compared with aware ones)."""
+    for value in (record.bedtime, record.wake_time):
+        if value is not None:
+            require_aware(value)
 
 
 def _to_row(s: StoredDay) -> tuple[object, ...]:
     d = s.record
     return (
         d.day.isoformat(),
-        _opt_iso(d.bedtime),
-        _opt_iso(d.wake_time),
+        _opt_to_db(d.bedtime),
+        _opt_to_db(d.wake_time),
         None if d.coffee is None else int(d.coffee),
         d.mood,
         d.warmup_min,
@@ -113,8 +121,8 @@ def _from_row(row: sqlite3.Row) -> StoredDay:
     coffee: int | None = row["coffee"]
     record = DayRecord(
         day=date.fromisoformat(row["day"]),
-        bedtime=_opt_datetime(row["bedtime"]),
-        wake_time=_opt_datetime(row["wake_time"]),
+        bedtime=_opt_from_db(row["bedtime"]),
+        wake_time=_opt_from_db(row["wake_time"]),
         coffee=None if coffee is None else bool(coffee),
         mood=row["mood"],
         warmup_min=row["warmup_min"],
@@ -208,6 +216,9 @@ class DayFacade:
         if unknown:
             raise ValueError(f"Not manually editable: {sorted(unknown)}")
         values = {name: getattr(record, name) for name in chosen}
+        for value in values.values():
+            if isinstance(value, datetime):
+                require_aware(value)
         with self._repo.transaction():
             stored = self._repo.get(user_id, record.day.isoformat())
             base = DayRecord(day=record.day) if stored is None else stored.record
@@ -231,6 +242,7 @@ class DayFacade:
         """
         with self._repo.transaction():
             for incoming in records:
+                _require_aware_times(incoming)
                 stored = self._repo.get(user_id, incoming.day.isoformat())
                 if stored is None:
                     merged = StoredDay(

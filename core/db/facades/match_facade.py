@@ -7,13 +7,14 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from core.db.repository import Repository, TableSpec
+from core.db.timestamps import from_db, to_db
 from core.models import MatchRecord
 
 
 def _to_row(m: MatchRecord) -> tuple[object, ...]:
     return (
         m.match_id,
-        m.played_at.isoformat(),
+        to_db(m.played_at),
         m.map,
         m.rounds,
         m.kills,
@@ -31,7 +32,7 @@ def _to_row(m: MatchRecord) -> tuple[object, ...]:
 def _from_row(row: sqlite3.Row) -> MatchRecord:
     return MatchRecord(
         match_id=row["match_id"],
-        played_at=datetime.fromisoformat(row["played_at"]),
+        played_at=from_db(row["played_at"]),
         map=row["map"],
         rounds=row["rounds"],
         kills=row["kills"],

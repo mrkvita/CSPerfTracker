@@ -99,6 +99,8 @@ manually entered workouts replaces that day's Suunto workouts instead of adding 
 Storage enforces this: `days.manual_fields` records which fields were entered by hand;
 `DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
 only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
+Instants (`played_at`, `bedtime`, `wake_time`, ...) are stored as fixed-layout UTC text (so ordering
+is by time, also across DST/sources) and returned in Europe/Prague; naive datetimes are rejected.
 `sleep_hours` is recomputed from the stored bedtime/wake_time on every write, never taken from a source.
 `endurance_min` / `strength_min` are not stored in `days`: `DayFacade` sums them from `workouts` on read
 (so they always match; the form edits workouts, not these totals).

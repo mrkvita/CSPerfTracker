@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core.db.repository import Repository, TableSpec
+from core.db.timestamps import from_db, to_db
 
 
 @dataclass
@@ -18,13 +19,11 @@ class SyncState:
 
 
 def _to_row(s: SyncState) -> tuple[object, ...]:
-    return (s.source, s.last_synced_at.isoformat())
+    return (s.source, to_db(s.last_synced_at))
 
 
 def _from_row(row: sqlite3.Row) -> SyncState:
-    return SyncState(
-        source=row["source"], last_synced_at=datetime.fromisoformat(row["last_synced_at"])
-    )
+    return SyncState(source=row["source"], last_synced_at=from_db(row["last_synced_at"]))
 
 
 SYNC_STATE_SPEC = TableSpec[SyncState](
