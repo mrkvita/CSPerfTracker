@@ -236,14 +236,13 @@ tests/
 `.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`.
 `requirements.txt`: streamlit, pandas, plotly, statsmodels, requests, python-dotenv.
 
-## Build order
+## Development process (Scrum-like)
 
-1. FACEIT source + SQLite (with `user_id` columns) + refresh button, daily log form
-   (fall asleep, wake-up, coffee, mood, warm-up min, workouts), one graph (hours slept vs ADR).
-2. Stat dropdown, graphs for the other factors, lifestyle score.
-3. Suunto source (sleep first, then workouts), merged with manual entries.
-4. Leetify source + FACEIT/Leetify switch with fallback.
-5. FACEIT demos (after Downloads API approval): fetch → demoparser2 → KAST + own rating.
+- Work is planned in `BACKLOG.md`: product backlog (features F1..), current sprint, Definition of Done.
+  That file replaces the old "build order"; the order of sources is still FACEIT → Suunto → Leetify → demos.
+- One feature branch per feature (`feature/<name>`), merged to `main` via PR. Never push work straight to `main`,
+  except small planning commits (BACKLOG.md / CLAUDE.md).
+- The feature's PR ticks its checkbox in `BACKLOG.md` as its last commit.
 
 ## Open questions
 
@@ -278,3 +277,7 @@ tests/
 - Keep the security & future-deployment rules above in mind for every change, but don't build
   multi-user features until I say so.
 - Don't call Suunto more than needed while developing; cache responses to a local JSON for testing.
+- **Keep this file and `BACKLOG.md` in sync with reality.** Whenever a decision, data shape, layout,
+  dependency or plan changes, update the affected section here in the same change, so nothing
+  contradicts the current direction. If a request conflicts with this file, point it out and
+  update the file once I decide.
