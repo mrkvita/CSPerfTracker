@@ -100,6 +100,8 @@ Storage enforces this: `days.manual_fields` records which fields were entered by
 `DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
 only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
 `sleep_hours` is recomputed from the stored bedtime/wake_time on every write, never taken from a source.
+`endurance_min` / `strength_min` are not stored in `days`: `DayFacade` sums them from `workouts` on read
+(so they always match; the form edits workouts, not these totals).
 
 ---
 

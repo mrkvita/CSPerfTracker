@@ -38,8 +38,6 @@ CREATE TABLE IF NOT EXISTS days (
     coffee         INTEGER CHECK (coffee IN (0, 1)),
     mood           INTEGER CHECK (mood BETWEEN 1 AND 5),
     warmup_min     INTEGER CHECK (warmup_min >= 0),
-    endurance_min  INTEGER CHECK (endurance_min >= 0),
-    strength_min   INTEGER CHECK (strength_min >= 0),
     sleep_hours    REAL CHECK (sleep_hours >= 0),
     deep_sleep_min REAL,
     rem_sleep_min  REAL,

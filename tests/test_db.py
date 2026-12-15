@@ -155,8 +155,8 @@ def _sleep_hours(db: Database) -> float | None:
 
 
 def test_manual_values_round_trip(db: Database) -> None:
-    record = DayRecord(day=DAY, coffee=False, mood=4, warmup_min=15, endurance_min=30)
-    db.days.save_manual(USER, record, ["coffee", "mood", "warmup_min", "endurance_min"])
+    record = DayRecord(day=DAY, coffee=False, mood=4, warmup_min=15)
+    db.days.save_manual(USER, record, ["coffee", "mood", "warmup_min"])
     stored = db.days.get(USER, DAY)
     assert stored is not None
     assert (stored.coffee, stored.mood, stored.warmup_min, stored.source) == (
@@ -165,7 +165,7 @@ def test_manual_values_round_trip(db: Database) -> None:
         15,
         "manual",
     )
-    assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min", "endurance_min"}
+    assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min"}
 
 
 def test_sync_never_overwrites_manual_fields(db: Database) -> None:
@@ -298,6 +298,49 @@ def test_clearing_a_manual_field_hands_it_back_to_the_sync(db: Database) -> None
 def test_save_manual_rejects_fields_that_are_not_manual(db: Database) -> None:
     with pytest.raises(ValueError, match="Not manually editable"):
         db.days.save_manual(USER, DayRecord(day=DAY, hrv_avg=50.0), ["hrv_avg"])
+    for derived in ("sleep_hours", "endurance_min", "strength_min"):
+        with pytest.raises(ValueError, match="Not manually editable"):
+            db.days.save_manual(USER, DayRecord(day=DAY), [derived])
+
+
+def test_day_totals_come_from_the_workouts(db: Database) -> None:
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (None, None)  # nothing logged
+    db.workouts.merge_synced(
+        USER, DAY, [_suunto(DAY, "endurance", 40), _suunto(DAY, "endurance", 20)]
+    )
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (60, 0)
+
+
+def test_manual_workouts_replace_synced_totals_for_good(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 40)])
+    db.days.merge_synced(USER, [DayRecord(day=DAY, endurance_min=40, steps=5000)])
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 25)])
+    db.days.merge_synced(USER, [DayRecord(day=DAY, endurance_min=40, steps=6000)])  # later sync
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min, stored.steps) == (0, 25, 6000)
+
+
+def test_days_with_workouts_but_no_row_are_listed(db: Database) -> None:
+    other = date(2026, 12, 3)
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    db.workouts.save_manual(USER, other, [_manual(other, "strength", 30)])
+    days = db.days.list_range(USER, DAY, date(2026, 12, 5))
+    assert [d.day for d in days] == [DAY, other]
+    assert (days[1].strength_min, days[1].source) == (30, "manual")
+    assert db.days.get(USER, other) == days[1]
+    assert db.days.get(USER, date(2026, 12, 4)) is None
+
+
+def test_workout_totals_are_scoped_by_user(db: Database) -> None:
+    db.workouts.save_manual("alice", DAY, [_manual(DAY, "strength", 30)])
+    assert db.days.get("bob", DAY) is None
+    assert db.days.list_range("bob", DAY, DAY) == []
 
 
 def test_invalid_day_values_are_rejected(db: Database) -> None:

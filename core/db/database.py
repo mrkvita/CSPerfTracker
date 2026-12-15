@@ -26,8 +26,9 @@ class Database:
         self._connector = Connector(path)
         init_schema(self._connector)  # idempotent
         self.matches = MatchFacade(Repository(self._connector, MATCH_SPEC))
-        self.days = DayFacade(Repository(self._connector, DAY_SPEC))
-        self.workouts = WorkoutFacade(Repository(self._connector, WORKOUT_SPEC))
+        workouts = Repository(self._connector, WORKOUT_SPEC)
+        self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)
+        self.workouts = WorkoutFacade(workouts)
         self.sync_state = SyncStateFacade(Repository(self._connector, SYNC_STATE_SPEC))
 
     def close(self) -> None:

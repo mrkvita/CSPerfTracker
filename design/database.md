@@ -30,8 +30,6 @@ erDiagram
         integer coffee "nullable, 0 or 1, manual only"
         integer mood "nullable, 1..5, manual only"
         integer warmup_min "nullable, manual only"
-        integer endurance_min "nullable, sum of workouts"
-        integer strength_min "nullable, sum of workouts"
         real sleep_hours "nullable, derived from bedtime and wake_time on every write"
         real deep_sleep_min "nullable, Suunto"
         real rem_sleep_min "nullable, Suunto"
@@ -58,15 +56,16 @@ erDiagram
         text last_synced_at "ISO-8601"
     }
 
-    days ||..o{ workouts : "same user_id + day"
+    days |o..o{ workouts : "same user_id + day"
     days ||..o{ matches : "played_at date = day"
 ```
 
 ## Notes
 
 - **No foreign keys.** The dotted lines are logical links only, not enforced by the database:
-  - `workouts` belong to the `days` row with the same `user_id` and `day`. `days.endurance_min`
-    and `days.strength_min` are the sums of that day's workouts by type.
+  - `workouts` belong to the day with the same `user_id` and `day`; the day may have no `days`
+    row. The day's `endurance_min` / `strength_min` are not stored: `DayFacade` sums the
+    workouts by type whenever it reads the day (None if the day has no workouts).
   - `matches` are grouped by the date of `played_at` to build the per-day stat. A day can have no
     matches, and a match can exist for a day without a `days` row.
 - **Merge rule.** `days.manual_fields` lists the fields the user entered by hand. A Suunto sync
