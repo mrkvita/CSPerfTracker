@@ -151,6 +151,31 @@ def test_history_longer_than_the_offset_limit_is_read_in_windows() -> None:
     assert any(before is not None for _, _, before in client.pages)
 
 
+def test_history_beyond_the_request_cap_is_an_error_not_a_partial_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sources.faceit.source.MAX_REQUESTS", 4)
+    with pytest.raises(FaceitError, match="longer than 4 requests"):
+        FaceitSource(FakeClient(newest_first(700)), "nick").fetch_matches(None)
+
+
+def test_full_window_of_unreadable_matches_is_an_error() -> None:
+    items = [stats_item(f"m{n}", overrides={"Kills": "x"}) for n in range(300)]
+    with pytest.raises(FaceitError, match="can't be read"):
+        FaceitSource(FakeClient(items), "nick").fetch_matches(None)
+
+
+def test_paging_that_makes_no_progress_is_an_error() -> None:
+    class Stuck(FakeClient):
+        def get_match_stats(
+            self, player_id: str, offset: int, limit: int, before_ms: int | None = None
+        ) -> Mapping[str, Any]:
+            return super().get_match_stats(player_id, offset, limit, None)  # ignores `to`
+
+    with pytest.raises(FaceitError, match="no progress"):
+        FaceitSource(Stuck(newest_first(700)), "nick").fetch_matches(None)
+
+
 def test_exactly_one_full_window_ends_cleanly() -> None:
     matches = FaceitSource(FakeClient(newest_first(300)), "nick").fetch_matches(None)
     assert len(matches) == 300

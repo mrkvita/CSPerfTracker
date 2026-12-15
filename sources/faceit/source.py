@@ -37,6 +37,9 @@ class FaceitSource:
 
         FACEIT limits `offset` to `MAX_OFFSET`, so history is read in windows of a few pages;
         the next window starts before the oldest match of the previous one.
+
+        Raises FaceitError if paging stops before the end of the history, never returns a partial
+        list: the caller only asks for newer matches next time, so a gap would never be filled.
         """
         player_id = self._profile().player_id
         matches: list[MatchRecord] = []
@@ -66,9 +69,17 @@ class FaceitSource:
                     done = True
                     break
             else:  # a full window: continue before its oldest match
-                if oldest_ms is None or (before_ms is not None and oldest_ms >= before_ms):
-                    break  # no progress, don't loop
+                if oldest_ms is None:
+                    raise FaceitError("FACEIT returned a full page of matches that can't be read.")
+                if before_ms is not None and oldest_ms >= before_ms:
+                    raise FaceitError("FACEIT paging made no progress. Try again later.")
                 before_ms = oldest_ms
+        if not done:
+            # Returning what we have would make later refreshes (which only ask for matches newer
+            # than the newest stored one) skip the older matches for good.
+            raise FaceitError(
+                f"FACEIT history is longer than {MAX_REQUESTS} requests allow. Nothing was saved."
+            )
         if skipped:
             _log.warning("Skipped %d FACEIT matches with missing or invalid stats", skipped)
         matches.sort(key=lambda m: m.played_at)
