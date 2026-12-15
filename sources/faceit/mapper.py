@@ -10,7 +10,7 @@ import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -19,6 +19,7 @@ from core.models import MatchRecord
 from sources.faceit.client import GAME
 
 _LOCAL_TZ = ZoneInfo(LOCAL_TIMEZONE)
+_MAX_FUTURE = timedelta(days=1)
 _PLAYER_ID = re.compile(r"[0-9a-fA-F-]{8,64}")
 
 
@@ -44,6 +45,20 @@ def _to_float(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _to_local_time(epoch_ms: int) -> datetime | None:
+    """Epoch milliseconds -> local time, or None if it isn't a plausible match time.
+
+    A match can't finish more than a day in the future (clock skew), and an absurdly large
+    number would make `fromtimestamp` raise instead of returning a date.
+    """
+    if not 0 < epoch_ms <= (datetime.now(UTC) + _MAX_FUTURE).timestamp() * 1000:
+        return None
+    try:
+        return datetime.fromtimestamp(epoch_ms / 1000, UTC).astimezone(_LOCAL_TZ)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def parse_player(data: Mapping[str, Any]) -> PlayerProfile | None:
     """A `/players` response -> id and Elo, or None if the id is missing or not a plain id."""
     player_id = data.get("player_id")
@@ -63,6 +78,7 @@ def parse_match(item: Mapping[str, Any]) -> MatchRecord | None:
     match_id = stats.get("Match Id")
     map_name = stats.get("Map")
     finished_ms = _to_int(stats.get("Match Finished At"))
+    played_at = None if finished_ms is None else _to_local_time(finished_ms)
     rounds = _to_int(stats.get("Rounds"))
     kills = _to_int(stats.get("Kills"))
     deaths = _to_int(stats.get("Deaths"))
@@ -73,8 +89,7 @@ def parse_match(item: Mapping[str, Any]) -> MatchRecord | None:
         or not match_id.strip()
         or not isinstance(map_name, str)
         or not map_name.strip()
-        or finished_ms is None
-        or finished_ms <= 0
+        or played_at is None
         or rounds is None
         or rounds <= 0
         or kills is None
@@ -88,7 +103,7 @@ def parse_match(item: Mapping[str, Any]) -> MatchRecord | None:
     hs_pct = _to_float(stats.get("Headshots %"))
     return MatchRecord(
         match_id=match_id.strip(),
-        played_at=datetime.fromtimestamp(finished_ms / 1000, UTC).astimezone(_LOCAL_TZ),
+        played_at=played_at,
         map=map_name.strip(),
         rounds=rounds,
         kills=kills,

@@ -60,10 +60,19 @@ def test_parse_match_maps_every_field() -> None:
         {"Kills": "nan"},
         {"Result": "2"},
         {"Match Finished At": "0"},
+        {"Match Finished At": "99999999999999999"},  # would overflow fromtimestamp
+        {"Match Finished At": "-5"},
+        {"Match Finished At": "32503680000000"},  # year 3000
     ],
 )
 def test_parse_match_rejects_invalid(broken: dict[str, str]) -> None:
     assert parse_match(stats_item(overrides=broken)) is None
+
+
+def test_one_bad_timestamp_does_not_abort_the_fetch() -> None:
+    items = [stats_item("ok"), stats_item("bad", overrides={"Match Finished At": "9" * 17})]
+    matches = FaceitSource(FakeClient(items), "nick").fetch_matches(None)
+    assert [m.match_id for m in matches] == ["ok"]
 
 
 def test_parse_match_without_stats_is_none() -> None:
