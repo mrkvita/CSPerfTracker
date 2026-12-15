@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS days (
     recovery       REAL CHECK (recovery BETWEEN 0 AND 1),
     steps          INTEGER CHECK (steps >= 0),
     source         TEXT NOT NULL,
+    manual_fields  TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, day)
 );
 

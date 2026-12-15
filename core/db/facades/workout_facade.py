@@ -1,4 +1,9 @@
-"""Facade for workouts: the operations the app needs, on top of the generic repository."""
+"""Facade for workouts: the operations the app needs, on top of the generic repository.
+
+Merge rule from CLAUDE.md: a day with manually entered workouts replaces that day's Suunto
+workouts. So there are two write paths: `save_manual` (the form) and `merge_synced` (Suunto),
+and the latter never touches a day that has manual workouts.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +13,8 @@ from datetime import date
 
 from core.db.repository import Repository, TableSpec
 from core.models import WorkoutRecord
+
+MANUAL = "manual"
 
 
 def _to_row(w: WorkoutRecord) -> tuple[object, ...]:
@@ -34,19 +41,40 @@ WORKOUT_SPEC = TableSpec[WorkoutRecord](
 )
 
 
+def _check(day: date, workouts: list[WorkoutRecord], *, manual: bool) -> None:
+    if any(w.day != day for w in workouts):
+        raise ValueError(f"All workouts must be on {day.isoformat()}")
+    if any((w.source == MANUAL) != manual for w in workouts):
+        raise ValueError(f"Workouts must {'be' if manual else 'not be'} manual")
+
+
 class WorkoutFacade:
     def __init__(self, repository: Repository[WorkoutRecord]) -> None:
         self._repo = repository
 
-    def replace_for_day(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
-        """Replace all of one day's workouts atomically. The merge rule decides what to pass in."""
+    def list_range(self, user_id: str, start: date, end: date) -> list[WorkoutRecord]:
+        """Workouts from `start` to `end` inclusive, oldest first."""
+        return self._repo.select(user_id, date_range=(start.isoformat(), end.isoformat()))
+
+    def save_manual(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
+        """Replace all of the day's workouts (including Suunto ones) with the manual ones given.
+
+        An empty list clears the day, which hands it back to the next sync.
+        """
         items = list(workouts)
-        if any(w.day != day for w in items):
-            raise ValueError(f"All workouts must be on {day.isoformat()}")
+        _check(day, items, manual=True)
         with self._repo.transaction():
             self._repo.delete_where(user_id, "day", day.isoformat())
             self._repo.insert_many(user_id, items)
 
-    def list_range(self, user_id: str, start: date, end: date) -> list[WorkoutRecord]:
-        """Workouts from `start` to `end` inclusive, oldest first."""
-        return self._repo.select(user_id, date_range=(start.isoformat(), end.isoformat()))
+    def merge_synced(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> bool:
+        """Store synced workouts for the day unless it has manual ones; True if stored."""
+        items = list(workouts)
+        _check(day, items, manual=False)
+        with self._repo.transaction():
+            existing = self._repo.select(user_id, date_range=(day.isoformat(), day.isoformat()))
+            if any(w.source == MANUAL for w in existing):
+                return False
+            self._repo.delete_where(user_id, "day", day.isoformat())
+            self._repo.insert_many(user_id, items)
+            return True

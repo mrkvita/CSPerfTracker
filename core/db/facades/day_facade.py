@@ -1,13 +1,45 @@
-"""Facade for daily records: the operations the app needs, on top of the generic repository."""
+"""Facade for daily records: the operations the app needs, on top of the generic repository.
+
+Implements the merge rule from CLAUDE.md: per field, a manual value wins over Suunto, and Suunto
+fills gaps. The facade stores which fields were set by hand (`manual_fields`), so a later sync
+can never overwrite them. There is deliberately no plain "upsert a whole day" operation: the two
+write paths are `save_manual` (the form) and `merge_synced` (Suunto).
+"""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from core.db.repository import Repository, TableSpec
 from core.models import DayRecord
+
+# Fields the user can enter by hand. Only these are tracked in `manual_fields`.
+MANUAL_FIELDS: frozenset[str] = frozenset(
+    {
+        "bedtime",
+        "wake_time",
+        "coffee",
+        "mood",
+        "warmup_min",
+        "endurance_min",
+        "strength_min",
+    }
+)
+# Everything a sync may fill (all DayRecord fields except the key and the source label).
+_SYNCABLE_FIELDS: tuple[str, ...] = tuple(
+    f.name for f in fields(DayRecord) if f.name not in ("day", "source")
+)
+
+
+@dataclass
+class StoredDay:
+    """Storage-internal row shape: a day plus which of its fields were entered by hand."""
+
+    record: DayRecord
+    manual_fields: frozenset[str]
 
 
 def _opt_iso(value: datetime | None) -> str | None:
@@ -18,7 +50,8 @@ def _opt_datetime(value: str | None) -> datetime | None:
     return None if value is None else datetime.fromisoformat(value)
 
 
-def _to_row(d: DayRecord) -> tuple[object, ...]:
+def _to_row(s: StoredDay) -> tuple[object, ...]:
+    d = s.record
     return (
         d.day.isoformat(),
         _opt_iso(d.bedtime),
@@ -36,12 +69,13 @@ def _to_row(d: DayRecord) -> tuple[object, ...]:
         d.recovery,
         d.steps,
         d.source,
+        ",".join(sorted(s.manual_fields)),
     )
 
 
-def _from_row(row: sqlite3.Row) -> DayRecord:
+def _from_row(row: sqlite3.Row) -> StoredDay:
     coffee: int | None = row["coffee"]
-    return DayRecord(
+    record = DayRecord(
         day=date.fromisoformat(row["day"]),
         bedtime=_opt_datetime(row["bedtime"]),
         wake_time=_opt_datetime(row["wake_time"]),
@@ -59,9 +93,11 @@ def _from_row(row: sqlite3.Row) -> DayRecord:
         steps=row["steps"],
         source=row["source"],
     )
+    manual = frozenset(name for name in row["manual_fields"].split(",") if name)
+    return StoredDay(record, manual)
 
 
-DAY_SPEC = TableSpec[DayRecord](
+DAY_SPEC = TableSpec[StoredDay](
     table="days",
     columns=(
         "day",
@@ -80,6 +116,7 @@ DAY_SPEC = TableSpec[DayRecord](
         "recovery",
         "steps",
         "source",
+        "manual_fields",
     ),
     key=("day",),
     order_by=("day",),
@@ -90,15 +127,63 @@ DAY_SPEC = TableSpec[DayRecord](
 
 
 class DayFacade:
-    def __init__(self, repository: Repository[DayRecord]) -> None:
+    def __init__(self, repository: Repository[StoredDay]) -> None:
         self._repo = repository
 
-    def upsert_many(self, user_id: str, days: Iterable[DayRecord]) -> None:
-        self._repo.upsert_many(user_id, days)
-
     def get(self, user_id: str, day: date) -> DayRecord | None:
-        return self._repo.get(user_id, day.isoformat())
+        stored = self._repo.get(user_id, day.isoformat())
+        return None if stored is None else stored.record
 
     def list_range(self, user_id: str, start: date, end: date) -> list[DayRecord]:
         """Days from `start` to `end` inclusive, oldest first."""
-        return self._repo.select(user_id, date_range=(start.isoformat(), end.isoformat()))
+        rows = self._repo.select(user_id, date_range=(start.isoformat(), end.isoformat()))
+        return [row.record for row in rows]
+
+    def manual_fields(self, user_id: str, day: date) -> frozenset[str]:
+        """Names of the fields of that day that were entered by hand (for the UI)."""
+        stored = self._repo.get(user_id, day.isoformat())
+        return frozenset() if stored is None else stored.manual_fields
+
+    def save_manual(self, user_id: str, record: DayRecord, field_names: Iterable[str]) -> None:
+        """Save the values the user entered for `field_names`; other fields are left untouched.
+
+        A field saved with a value becomes protected from syncs. A field saved as None is
+        cleared and handed back to the sync.
+        """
+        chosen = frozenset(field_names)
+        unknown = chosen - MANUAL_FIELDS
+        if unknown:
+            raise ValueError(f"Not manually editable: {sorted(unknown)}")
+        values = {name: getattr(record, name) for name in chosen}
+        with self._repo.transaction():
+            stored = self._repo.get(user_id, record.day.isoformat())
+            base = DayRecord(day=record.day) if stored is None else stored.record
+            previous = frozenset() if stored is None else stored.manual_fields
+            manual = (previous - chosen) | {name for name, v in values.items() if v is not None}
+            source = "manual" if stored is None or base.source == "manual" else "merged"
+            updated = replace(base, source=source, **values)
+            self._repo.upsert_many(user_id, [StoredDay(updated, manual)])
+
+    def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
+        """Merge days fetched from a source (Suunto): fills gaps, never touches manual fields.
+
+        Only values the source actually has (not None) are written, so a sync can't blank
+        out data that is already stored.
+        """
+        with self._repo.transaction():
+            for incoming in records:
+                stored = self._repo.get(user_id, incoming.day.isoformat())
+                if stored is None:
+                    merged = StoredDay(replace(incoming, source="suunto"), frozenset())
+                else:
+                    changes = {
+                        name: value
+                        for name in _SYNCABLE_FIELDS
+                        if name not in stored.manual_fields
+                        and (value := getattr(incoming, name)) is not None
+                    }
+                    source = "merged" if stored.manual_fields else "suunto"
+                    merged = StoredDay(
+                        replace(stored.record, source=source, **changes), stored.manual_fields
+                    )
+                self._repo.upsert_many(user_id, [merged])

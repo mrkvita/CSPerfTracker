@@ -40,6 +40,7 @@ erDiagram
         real recovery "nullable, 0..1, Suunto"
         integer steps "nullable, Suunto"
         text source "manual | suunto | merged"
+        text manual_fields "comma-separated names of fields entered by hand"
     }
 
     workouts {
@@ -68,6 +69,9 @@ erDiagram
     and `days.strength_min` are the sums of that day's workouts by type.
   - `matches` are grouped by the date of `played_at` to build the per-day stat. A day can have no
     matches, and a match can exist for a day without a `days` row.
+- **Merge rule.** `days.manual_fields` lists the fields the user entered by hand. A Suunto sync
+  only fills the other fields and never overwrites those. For `workouts`, a day with any
+  `manual` row is never touched by a sync; saving manual workouts replaces the whole day.
 - **`user_id`** is on every table and in every query, so the app is ready for several users.
   There is no `users` table yet; it comes with login if the app goes public.
 - **Dates and times** are ISO-8601 text (SQLite has no date type).

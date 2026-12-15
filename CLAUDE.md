@@ -96,6 +96,9 @@ class WorkoutRecord:          # one row per workout (a day can have several)
 Merge rule: per field, a manual value wins over Suunto; Suunto fills gaps. Keep track of which
 fields were manually set so a later Suunto sync never overwrites them. For workouts, a day with
 manually entered workouts replaces that day's Suunto workouts instead of adding to them.
+Storage enforces this: `days.manual_fields` records which fields were entered by hand;
+`DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
+only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
 
 ---
 

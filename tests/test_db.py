@@ -45,7 +45,7 @@ def make_match(match_id: str = "m1", hour: int = 20, **overrides: object) -> Mat
 def test_schema_init_is_idempotent(tmp_path: Path) -> None:
     path = tmp_path / "test.sqlite"
     with Database(path) as first:
-        first.days.upsert_many(USER, [DayRecord(day=date(2026, 12, 1), mood=3)])
+        first.days.save_manual(USER, DayRecord(day=date(2026, 12, 1), mood=3), ["mood"])
     with Database(path) as second:  # reopening must not wipe or fail
         assert second.days.get(USER, date(2026, 12, 1)) is not None
 
@@ -119,68 +119,147 @@ def test_matches_ordered_and_latest(db: Database) -> None:
 
 def test_data_is_scoped_by_user(db: Database) -> None:
     db.matches.upsert_many("alice", [make_match()])
-    db.days.upsert_many("alice", [DayRecord(day=date(2026, 12, 1), mood=3)])
+    db.days.save_manual("alice", DayRecord(day=date(2026, 12, 1), mood=3), ["mood"])
     assert db.matches.list_all("bob") == []
     assert db.days.get("bob", date(2026, 12, 1)) is None
     assert db.matches.list_all("alice") != []
 
 
+DAY = date(2026, 12, 1)
+
+
 def test_day_round_trip_with_nulls_and_booleans(db: Database) -> None:
-    full = DayRecord(
-        day=date(2026, 12, 1),
+    synced = DayRecord(
+        day=DAY,
         bedtime=datetime(2026, 11, 30, 23, 15, tzinfo=PRAGUE),
         wake_time=datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE),
-        coffee=False,
-        mood=4,
-        warmup_min=15,
-        endurance_min=30,
-        strength_min=0,
         sleep_hours=7.75,
         recovery=0.6,
         steps=8000,
-        source="merged",
     )
-    sparse = DayRecord(day=date(2026, 12, 2))
-    db.days.upsert_many(USER, [full, sparse])
-    assert db.days.get(USER, full.day) == full
-    assert db.days.get(USER, sparse.day) == sparse
-    assert db.days.list_range(USER, date(2026, 12, 1), date(2026, 12, 1)) == [full]
-    assert db.days.list_range(USER, date(2026, 12, 1), date(2026, 12, 2)) == [full, sparse]
+    db.days.merge_synced(USER, [synced, DayRecord(day=date(2026, 12, 2))])
+    stored = db.days.get(USER, DAY)
+    assert stored == DayRecord(**{**synced.__dict__, "source": "suunto"})
+    assert db.days.get(USER, date(2026, 12, 2)) == DayRecord(day=date(2026, 12, 2), source="suunto")
+    assert [d.day for d in db.days.list_range(USER, DAY, date(2026, 12, 2))] == [
+        DAY,
+        date(2026, 12, 2),
+    ]
+    assert [d.day for d in db.days.list_range(USER, DAY, DAY)] == [DAY]
 
 
-def test_day_upsert_overwrites(db: Database) -> None:
-    db.days.upsert_many(USER, [DayRecord(day=date(2026, 12, 1), mood=2, coffee=True)])
-    db.days.upsert_many(USER, [DayRecord(day=date(2026, 12, 1), mood=5)])
-    stored = db.days.get(USER, date(2026, 12, 1))
+def test_manual_values_round_trip(db: Database) -> None:
+    record = DayRecord(day=DAY, coffee=False, mood=4, warmup_min=15, endurance_min=30)
+    db.days.save_manual(USER, record, ["coffee", "mood", "warmup_min", "endurance_min"])
+    stored = db.days.get(USER, DAY)
     assert stored is not None
-    assert stored.mood == 5
-    assert stored.coffee is None
+    assert (stored.coffee, stored.mood, stored.warmup_min, stored.source) == (
+        False,
+        4,
+        15,
+        "manual",
+    )
+    assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min", "endurance_min"}
+
+
+def test_sync_never_overwrites_manual_fields(db: Database) -> None:
+    manual_bedtime = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
+    db.days.save_manual(
+        USER,
+        DayRecord(day=DAY, mood=4, coffee=True, bedtime=manual_bedtime),
+        ["mood", "coffee", "bedtime"],
+    )
+    db.days.merge_synced(
+        USER,
+        [
+            DayRecord(
+                day=DAY,
+                bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
+                wake_time=datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE),
+                hrv_avg=55.0,
+                mood=1,  # must be ignored
+            )
+        ],
+    )
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.mood, stored.coffee, stored.bedtime) == (4, True, manual_bedtime)
+    assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)  # gap filled
+    assert stored.hrv_avg == 55.0
+    assert stored.source == "merged"
+
+
+def test_sync_does_not_blank_stored_values(db: Database) -> None:
+    db.days.merge_synced(USER, [DayRecord(day=DAY, steps=9000, hrv_avg=50.0)])
+    db.days.merge_synced(USER, [DayRecord(day=DAY, hrv_avg=60.0)])  # no steps this time
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.steps, stored.hrv_avg) == (9000, 60.0)
+
+
+def test_manual_save_keeps_synced_values_and_other_manual_fields(db: Database) -> None:
+    db.days.merge_synced(USER, [DayRecord(day=DAY, steps=9000)])
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    db.days.save_manual(USER, DayRecord(day=DAY, coffee=True), ["coffee"])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.steps, stored.mood, stored.coffee, stored.source) == (9000, 3, True, "merged")
+
+
+def test_clearing_a_manual_field_hands_it_back_to_the_sync(db: Database) -> None:
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=None), ["mood"])
+    assert db.days.manual_fields(USER, DAY) == frozenset()
+    db.days.merge_synced(USER, [DayRecord(day=DAY, mood=2)])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert stored.mood == 2
+
+
+def test_save_manual_rejects_fields_that_are_not_manual(db: Database) -> None:
+    with pytest.raises(ValueError, match="Not manually editable"):
+        db.days.save_manual(USER, DayRecord(day=DAY, hrv_avg=50.0), ["hrv_avg"])
 
 
 def test_invalid_day_values_are_rejected(db: Database) -> None:
     with pytest.raises(sqlite3.IntegrityError):
-        db.days.upsert_many(USER, [DayRecord(day=date(2026, 12, 1), mood=6)])
+        db.days.save_manual(USER, DayRecord(day=DAY, mood=6), ["mood"])
 
 
-def test_workouts_replace_for_day(db: Database) -> None:
-    day = date(2026, 12, 1)
+def _suunto(day: date, type_: str, minutes: int) -> WorkoutRecord:
+    return WorkoutRecord(day, type_, minutes, "suunto")
+
+
+def _manual(day: date, type_: str, minutes: int) -> WorkoutRecord:
+    return WorkoutRecord(day, type_, minutes, "manual")
+
+
+def test_manual_workouts_replace_the_days_suunto_workouts(db: Database) -> None:
     other = date(2026, 12, 2)
-    db.workouts.replace_for_day(
-        USER,
-        day,
-        [
-            WorkoutRecord(day, "endurance", 40, "suunto"),
-            WorkoutRecord(day, "strength", 30, "suunto"),
-        ],
+    db.workouts.merge_synced(
+        USER, DAY, [_suunto(DAY, "endurance", 40), _suunto(DAY, "strength", 30)]
     )
-    db.workouts.replace_for_day(USER, other, [WorkoutRecord(other, "strength", 20, "manual")])
-    db.workouts.replace_for_day(USER, day, [WorkoutRecord(day, "endurance", 25, "manual")])
-    assert db.workouts.list_range(USER, day, other) == [
-        WorkoutRecord(day, "endurance", 25, "manual"),
-        WorkoutRecord(other, "strength", 20, "manual"),
+    db.workouts.save_manual(USER, other, [_manual(other, "strength", 20)])
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 25)])
+    assert db.workouts.list_range(USER, DAY, other) == [
+        _manual(DAY, "endurance", 25),
+        _manual(other, "strength", 20),
     ]
-    db.workouts.replace_for_day(USER, day, [])
-    assert db.workouts.list_range(USER, day, day) == []
+    db.workouts.save_manual(USER, DAY, [])
+    assert db.workouts.list_range(USER, DAY, DAY) == []
+
+
+def test_sync_never_replaces_manual_workouts(db: Database) -> None:
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 45)])
+    applied = db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)])
+    assert applied is False
+    assert db.workouts.list_range(USER, DAY, DAY) == [_manual(DAY, "strength", 45)]
+
+
+def test_sync_replaces_older_synced_workouts(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 40)])
+    assert db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 55)]) is True
+    assert db.workouts.list_range(USER, DAY, DAY) == [_suunto(DAY, "endurance", 55)]
 
 
 def test_sync_state(db: Database) -> None:
@@ -193,22 +272,22 @@ def test_sync_state(db: Database) -> None:
     assert db.sync_state.get_last_sync(USER, "faceit") is None
 
 
-def test_replace_workouts_is_atomic(db: Database) -> None:
-    day = date(2026, 12, 1)
-    original = [WorkoutRecord(day, "endurance", 40, "suunto")]
-    db.workouts.replace_for_day(USER, day, original)
-    invalid = [WorkoutRecord(day, "strength", 30, "manual"), WorkoutRecord(day, "strength", 0, "x")]
+def test_save_manual_workouts_is_atomic(db: Database) -> None:
+    original = [_suunto(DAY, "endurance", 40)]
+    db.workouts.merge_synced(USER, DAY, original)
+    invalid = [_manual(DAY, "strength", 30), _manual(DAY, "strength", 0)]
     with pytest.raises(sqlite3.IntegrityError):
-        db.workouts.replace_for_day(USER, day, invalid)
-    assert db.workouts.list_range(USER, day, day) == original  # delete was rolled back
+        db.workouts.save_manual(USER, DAY, invalid)
+    assert db.workouts.list_range(USER, DAY, DAY) == original  # delete was rolled back
 
 
-def test_replace_workouts_rejects_other_days(db: Database) -> None:
-    day = date(2026, 12, 1)
+def test_workouts_must_match_day_and_path(db: Database) -> None:
     with pytest.raises(ValueError, match="must be on"):
-        db.workouts.replace_for_day(
-            USER, day, [WorkoutRecord(date(2026, 12, 2), "endurance", 10, "manual")]
-        )
+        db.workouts.save_manual(USER, DAY, [_manual(date(2026, 12, 2), "endurance", 10)])
+    with pytest.raises(ValueError, match="not be manual"):
+        db.workouts.merge_synced(USER, DAY, [_manual(DAY, "endurance", 10)])
+    with pytest.raises(ValueError, match="be manual"):
+        db.workouts.save_manual(USER, DAY, [_suunto(DAY, "endurance", 10)])
 
 
 def test_table_spec_rejects_unsafe_identifiers() -> None:
