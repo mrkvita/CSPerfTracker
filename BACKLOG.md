@@ -1,13 +1,14 @@
 # Backlog & sprints
 
 Working method: Scrum-like. Product owner = Vit, Claude proposes and implements.
-One feature branch per feature, merged to `main` via PR. The PR's last commit ticks the
-feature's checkbox. Planning changes (reordering, new items, sprint goals) are small direct
+One feature branch per feature, merged to `main` via PR. Per feature: implement, open the PR,
+run `/code-review` on the open PR (it posts the findings), Vit picks which findings to fix, then
+the last commit ticks the feature's checkbox. Planning changes (reordering, new items, sprint goals) are small direct
 commits to `main`.
 
 **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green,
 no secrets or personal data in git, security rules from CLAUDE.md respected,
-`/code-review` run on the branch and its findings fixed (or consciously dismissed) before the PR.
+`/code-review` run on the open PR, and the findings Vit selected fixed, before merge.
 
 ## Current sprint
 

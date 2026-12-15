@@ -242,7 +242,9 @@ tests/
   That file replaces the old "build order"; the order of sources is still FACEIT → Suunto → Leetify → demos.
 - One feature branch per feature (`feature/<name>`), merged to `main` via PR. Never push work straight to `main`,
   except small planning commits (BACKLOG.md / CLAUDE.md).
-- The feature's PR ticks its checkbox in `BACKLOG.md` as its last commit.
+- Flow per feature: implement → open the PR → run `/code-review` on the open PR (posts the findings)
+  → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
+- After those fixes, the feature's checkbox in `BACKLOG.md` is ticked as the PR's last commit.
 
 ## Open questions
 
