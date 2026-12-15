@@ -1,0 +1,51 @@
+"""Daily log use case: load Health-table rows from the database and save the user's edits."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date, timedelta
+
+from core.db import Database
+from sources.manual import (
+    SLEEP_FIELDS,
+    WORKOUT_FIELDS,
+    DayRow,
+    ManualInputError,
+    changed_fields,
+    day_record,
+    row_from_record,
+    validate,
+    workouts,
+)
+
+
+def load_rows(db: Database, user_id: str, start: date, end: date) -> list[DayRow]:
+    """One row for every day from `start` to `end` inclusive, newest first (empty days too)."""
+    stored = {r.day: row_from_record(r) for r in db.days.list_range(user_id, start, end)}
+    days = (end - timedelta(days=i) for i in range((end - start).days + 1))
+    return [stored.get(day, DayRow(day=day)) for day in days]
+
+
+def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Sequence[DayRow]) -> int:
+    """Save the rows of `after` that differ from `before` (same days); returns how many.
+
+    Only the fields the user actually changed are written, so a value filled by a sync stays
+    unprotected until it is edited. Everything is validated first: if any row is invalid nothing
+    is saved and `ManualInputError` lists all problems.
+    """
+    old = {row.day: row for row in before}
+    changes = [(row, changed_fields(old[row.day], row)) for row in after if row.day in old]
+    changes = [(row, changed) for row, changed in changes if changed]
+    errors = [e for row, changed in changes for e in validate(row, changed)]
+    if errors:
+        raise ManualInputError(errors)
+    with db.transaction():  # all rows or none
+        for row, changed in changes:
+            names = {n for n in changed if n not in WORKOUT_FIELDS}
+            if names & set(SLEEP_FIELDS):
+                names |= set(SLEEP_FIELDS)  # the times are one unit: a night's sleep
+            if names:
+                db.days.save_manual(user_id, day_record(row), names)
+            if changed & set(WORKOUT_FIELDS):
+                db.workouts.save_manual(user_id, row.day, workouts(row))
+    return len(changes)

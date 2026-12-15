@@ -228,11 +228,14 @@ core/db/                 # storage: generic Repository[T] + TableSpec (repositor
                          # entity in facades/ (match_/day_/workout_/elo_/sync_state_facade.py),
                          # database.py (wiring), connection.py (the one connection), schema.py
 core/refresh.py          # refresh use case: any MatchSource (+ optional EloSource) -> DB, source-agnostic
+core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
 sources/base.py          # MatchSource / DaySource protocols
 sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (payload -> records),
                          # source.py (FaceitSource, implements MatchSource + EloSource)
-sources/leetify.py  sources/suunto.py  sources/manual.py
+sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord/WorkoutRecord), validation.py
+sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manual/ when built
+                         # (every source gets its own folder)
 analysis/correlate.py  analysis/summary.py   # summary = overall stats table of the Matches page
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
@@ -246,7 +249,11 @@ tests/
   (line over time by default, switch to scatter + trendline). Clicking a day in the chart opens a day
   detail section (that day's performance + health metrics and a small graph).
 - **Health**: editable table, one row per day; columns are the manual inputs (fall asleep, wake-up,
-  sleep duration, coffee, workouts, mood, warm-up min). Suunto pre-fills what it can.
+  sleep duration, coffee, workouts, mood, warm-up min). Suunto pre-fills what it can. Times are clock
+  times (the date follows from the row's day: wake-up on it, fall asleep the latest earlier moment);
+  workouts are two columns (endurance min, strength min) that become one manual workout each; coffee is
+  Yes / No / empty. A Save button writes only the fields that changed (those become manual, protected
+  from syncs); invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h) saves nothing.
 - **Matches**: just tables, FACEIT stats and the FACEIT match list. The sidebar "Refresh FACEIT"
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - No settings page for now.

@@ -20,7 +20,7 @@ no secrets or personal data in git, security rules from CLAUDE.md respected,
   Done when: tests pass, DB reads/writes MatchRecord, DayRecord, WorkoutRecord.
 - [x] **F2 FACEIT matches**: fetch, cache, incremental refresh, Elo snapshot, Matches page.
   Done when: refresh button fills the match tables.
-- [ ] **F3 Daily log**: Health page, editable table, validated manual input.
+- [x] **F3 Daily log**: Health page, editable table, validated manual input.
   Done when: a day can be entered and persists.
 - [ ] **F4 First insight**: round-weighted daily stat, hours slept vs ADR scatter + trendline, r and n.
   Done when: first real graph from my data.
