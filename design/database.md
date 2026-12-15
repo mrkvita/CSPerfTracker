@@ -77,6 +77,9 @@ erDiagram
   (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are stored as UTC in one fixed layout, so
   text order is time order. They are converted to Europe/Prague on read, and naive datetimes are
   rejected.
+- **Schema version** is stored in `PRAGMA user_version`. A new database gets the current
+  version, an older one is migrated step by step (`_MIGRATIONS` in `core/db/schema.py`, atomic),
+  and a newer one is refused.
 - **Constraints** in the schema: `won` and `coffee` are 0/1, `mood` is 1..5, `recovery` is 0..1,
   counts and minutes are not negative, and `workouts.minutes` is above 0.
 - **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and

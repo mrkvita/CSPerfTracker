@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from core.db import Database
+from core.db import Database, schema
 from core.db.connection import Connector
 from core.db.facades.workout_facade import WORKOUT_SPEC
 from core.db.repository import Repository, TableSpec
@@ -49,6 +49,74 @@ def test_schema_init_is_idempotent(tmp_path: Path) -> None:
         first.days.save_manual(USER, DayRecord(day=date(2026, 12, 1), mood=3), ["mood"])
     with Database(path) as second:  # reopening must not wipe or fail
         assert second.days.get(USER, date(2026, 12, 1)) is not None
+
+
+def _user_version(path: Path) -> int:
+    conn = sqlite3.connect(path)
+    try:
+        version: int = conn.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        conn.close()
+    return version
+
+
+def _columns(path: Path, table: str) -> list[str]:
+    conn = sqlite3.connect(path)
+    try:
+        return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+    finally:
+        conn.close()
+
+
+def test_new_database_gets_the_current_schema_version(tmp_path: Path) -> None:
+    path = tmp_path / "test.sqlite"
+    Database(path).close()
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_database_from_a_newer_schema_is_refused_and_untouched(tmp_path: Path) -> None:
+    path = tmp_path / "test.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version = 99")
+    conn.close()
+    with pytest.raises(schema.SchemaVersionError, match="newer"):
+        Database(path)
+    assert _user_version(path) == 99  # not quietly downgraded to 1
+    assert _columns(path, "matches") == []  # and no tables were created
+
+
+def test_older_database_is_migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "test.sqlite"
+    with Database(path) as old:
+        old.matches.upsert_many(USER, [make_match()])
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
+    monkeypatch.setitem(schema._MIGRATIONS, 1, "ALTER TABLE matches ADD COLUMN note TEXT;")
+    with Database(path) as migrated:
+        assert len(migrated.matches.list_all(USER)) == 1  # data kept
+    assert _user_version(path) == 2
+    assert "note" in _columns(path, "matches")
+    Database(path).close()  # already current: nothing is applied twice
+
+
+def test_missing_migration_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "test.sqlite"
+    Database(path).close()
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
+    with pytest.raises(schema.SchemaVersionError, match="No migration"):
+        Database(path)
+    assert _user_version(path) == 1
+
+
+def test_failed_migration_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "test.sqlite"
+    Database(path).close()
+    monkeypatch.setattr(schema, "SCHEMA_VERSION", 2)
+    broken = "ALTER TABLE matches ADD COLUMN note TEXT; ALTER TABLE missing ADD COLUMN x TEXT;"
+    monkeypatch.setitem(schema._MIGRATIONS, 1, broken)
+    with pytest.raises(sqlite3.OperationalError):
+        Database(path)
+    assert _user_version(path) == 1
+    assert "note" not in _columns(path, "matches")
 
 
 def test_only_one_connection_is_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

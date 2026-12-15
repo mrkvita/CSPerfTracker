@@ -24,7 +24,11 @@ class Database:
 
     def __init__(self, path: Path) -> None:
         self._connector = Connector(path)
-        init_schema(self._connector)  # idempotent
+        try:
+            init_schema(self._connector)  # creates, migrates or refuses the file
+        except BaseException:
+            self._connector.close()  # don't leave the connection open on a refused file
+            raise
         self.matches = MatchFacade(Repository(self._connector, MATCH_SPEC))
         workouts = Repository(self._connector, WORKOUT_SPEC)
         self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)

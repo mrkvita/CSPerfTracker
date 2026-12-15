@@ -9,9 +9,17 @@ SQLite has no native date/time types, everything is text:
 
 from __future__ import annotations
 
+import sqlite3
+
 from core.db.connection import Connector
 
+# The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
+# To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
+# migration for old ones to `_MIGRATIONS`.
 SCHEMA_VERSION = 1
+
+# `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
+_MIGRATIONS: dict[int, str] = {}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS matches (
@@ -72,8 +80,34 @@ CREATE TABLE IF NOT EXISTS sync_state (
 """
 
 
+class SchemaVersionError(RuntimeError):
+    """The database file can't be used by this version of the app."""
+
+
+def _apply(conn: sqlite3.Connection, sql: str, version: int) -> None:
+    """Run `sql` and set the version as one atomic step (a failure changes nothing)."""
+    # S608: `version` is an int from this module, never user input.
+    script = f"BEGIN;\n{sql}\nPRAGMA user_version = {int(version)};\nCOMMIT;"  # noqa: S608
+    try:
+        conn.executescript(script)
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+
+
 def init_schema(connector: Connector) -> None:
-    """Create the tables if missing (idempotent)."""
+    """Create the tables in a new database, or migrate an older one; refuse a newer one."""
     with connector.transaction() as conn:
-        conn.executescript(_SCHEMA)
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")  # noqa: S608 (int constant)
+        current: int = conn.execute("PRAGMA user_version").fetchone()[0]
+        if current > SCHEMA_VERSION:
+            raise SchemaVersionError(
+                f"Database schema version {current} is newer than this app supports "
+                f"({SCHEMA_VERSION}). Update the app or point DB_PATH at another file."
+            )
+        if current == 0:
+            _apply(conn, _SCHEMA, SCHEMA_VERSION)
+            return
+        for version in range(current, SCHEMA_VERSION):
+            if version not in _MIGRATIONS:
+                raise SchemaVersionError(f"No migration from schema version {version}")
+            _apply(conn, _MIGRATIONS[version], version + 1)
