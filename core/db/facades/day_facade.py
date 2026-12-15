@@ -4,6 +4,9 @@ Implements the merge rule from CLAUDE.md: per field, a manual value wins over Su
 fills gaps. The facade stores which fields were set by hand (`manual_fields`), so a later sync
 can never overwrite them. There is deliberately no plain "upsert a whole day" operation: the two
 write paths are `save_manual` (the form) and `merge_synced` (Suunto).
+
+`sleep_hours` is never taken from a caller: every write recomputes it from the stored bedtime and
+wake_time, so it can't disagree with the times (e.g. manual times next to Suunto's duration).
 """
 
 from __future__ import annotations
@@ -28,9 +31,10 @@ MANUAL_FIELDS: frozenset[str] = frozenset(
         "strength_min",
     }
 )
-# Everything a sync may fill (all DayRecord fields except the key and the source label).
+# Everything a sync may fill: all DayRecord fields except the key, the source label and the
+# derived sleep_hours (see `_with_sleep_hours`).
 _SYNCABLE_FIELDS: tuple[str, ...] = tuple(
-    f.name for f in fields(DayRecord) if f.name not in ("day", "source")
+    f.name for f in fields(DayRecord) if f.name not in ("day", "source", "sleep_hours")
 )
 
 
@@ -40,6 +44,16 @@ class StoredDay:
 
     record: DayRecord
     manual_fields: frozenset[str]
+
+
+def _with_sleep_hours(record: DayRecord) -> DayRecord:
+    """`record` with sleep_hours derived from bedtime -> wake_time (None if not computable)."""
+    hours: float | None = None
+    if record.bedtime is not None and record.wake_time is not None:
+        seconds = (record.wake_time - record.bedtime).total_seconds()
+        if seconds > 0:  # a non-positive span (bad data) leaves sleep_hours unset
+            hours = seconds / 3600
+    return replace(record, sleep_hours=hours)
 
 
 def _opt_iso(value: datetime | None) -> str | None:
@@ -162,7 +176,13 @@ class DayFacade:
             manual = (previous - chosen) | {name for name, v in values.items() if v is not None}
             source = "manual" if stored is None or base.source == "manual" else "merged"
             updated = replace(base, source=source, **values)
-            self._repo.upsert_many(user_id, [StoredDay(updated, manual)])
+            if (
+                updated.bedtime is not None
+                and updated.wake_time is not None
+                and updated.wake_time <= updated.bedtime
+            ):
+                raise ValueError("wake_time must be after bedtime")
+            self._repo.upsert_many(user_id, [StoredDay(_with_sleep_hours(updated), manual)])
 
     def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
         """Merge days fetched from a source (Suunto): fills gaps, never touches manual fields.
@@ -174,7 +194,9 @@ class DayFacade:
             for incoming in records:
                 stored = self._repo.get(user_id, incoming.day.isoformat())
                 if stored is None:
-                    merged = StoredDay(replace(incoming, source="suunto"), frozenset())
+                    merged = StoredDay(
+                        _with_sleep_hours(replace(incoming, source="suunto")), frozenset()
+                    )
                 else:
                     changes = {
                         name: value
@@ -183,7 +205,6 @@ class DayFacade:
                         and (value := getattr(incoming, name)) is not None
                     }
                     source = "merged" if stored.manual_fields else "suunto"
-                    merged = StoredDay(
-                        replace(stored.record, source=source, **changes), stored.manual_fields
-                    )
+                    record = _with_sleep_hours(replace(stored.record, source=source, **changes))
+                    merged = StoredDay(record, stored.manual_fields)
                 self._repo.upsert_many(user_id, [merged])

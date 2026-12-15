@@ -148,6 +148,12 @@ def test_day_round_trip_with_nulls_and_booleans(db: Database) -> None:
     assert [d.day for d in db.days.list_range(USER, DAY, DAY)] == [DAY]
 
 
+def _sleep_hours(db: Database) -> float | None:
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    return stored.sleep_hours
+
+
 def test_manual_values_round_trip(db: Database) -> None:
     record = DayRecord(day=DAY, coffee=False, mood=4, warmup_min=15, endurance_min=30)
     db.days.save_manual(USER, record, ["coffee", "mood", "warmup_min", "endurance_min"])
@@ -187,6 +193,79 @@ def test_sync_never_overwrites_manual_fields(db: Database) -> None:
     assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)  # gap filled
     assert stored.hrv_avg == 55.0
     assert stored.source == "merged"
+
+
+def test_sleep_hours_follows_manual_times_not_the_sync(db: Database) -> None:
+    bed = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
+    wake = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
+    db.days.save_manual(
+        USER, DayRecord(day=DAY, bedtime=bed, wake_time=wake), ["bedtime", "wake_time"]
+    )
+    assert _sleep_hours(db) == 9.0
+    db.days.merge_synced(
+        USER,
+        [
+            DayRecord(
+                day=DAY,
+                bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
+                wake_time=datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE),
+                sleep_hours=7.5,
+            )
+        ],
+    )
+    assert _sleep_hours(db) == 9.0  # unchanged: the manual times protect it
+
+
+def test_sleep_hours_mixes_manual_and_synced_times(db: Database) -> None:
+    db.days.save_manual(
+        USER,
+        DayRecord(day=DAY, bedtime=datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)),
+        ["bedtime"],
+    )
+    assert _sleep_hours(db) is None  # no wake time yet
+    db.days.merge_synced(
+        USER,
+        [
+            DayRecord(
+                day=DAY,
+                bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
+                wake_time=datetime(2026, 12, 1, 6, 0, tzinfo=PRAGUE),
+                sleep_hours=6.5,
+            )
+        ],
+    )
+    assert _sleep_hours(db) == 8.0  # manual bedtime 22:00 -> synced wake 06:00
+
+
+def test_sleep_hours_is_recomputed_when_a_time_is_cleared(db: Database) -> None:
+    bed = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
+    wake = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
+    db.days.save_manual(
+        USER, DayRecord(day=DAY, bedtime=bed, wake_time=wake), ["bedtime", "wake_time"]
+    )
+    db.days.save_manual(USER, DayRecord(day=DAY, wake_time=None), ["wake_time"])
+    assert _sleep_hours(db) is None
+
+
+def test_manual_wake_time_must_be_after_bedtime(db: Database) -> None:
+    bed = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
+    wake = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
+    with pytest.raises(ValueError, match="after bedtime"):
+        db.days.save_manual(
+            USER, DayRecord(day=DAY, bedtime=bed, wake_time=wake), ["bedtime", "wake_time"]
+        )
+    assert db.days.get(USER, DAY) is None
+
+
+def test_sync_with_inverted_times_stores_no_sleep_hours(db: Database) -> None:
+    bad = DayRecord(
+        day=DAY,
+        bedtime=datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE),
+        wake_time=datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE),
+        steps=100,
+    )
+    db.days.merge_synced(USER, [bad])  # untrusted data must not abort the sync
+    assert _sleep_hours(db) is None
 
 
 def test_sync_does_not_blank_stored_values(db: Database) -> None:

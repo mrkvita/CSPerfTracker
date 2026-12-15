@@ -32,7 +32,7 @@ erDiagram
         integer warmup_min "nullable, manual only"
         integer endurance_min "nullable, sum of workouts"
         integer strength_min "nullable, sum of workouts"
-        real sleep_hours "nullable, derived"
+        real sleep_hours "nullable, derived from bedtime and wake_time on every write"
         real deep_sleep_min "nullable, Suunto"
         real rem_sleep_min "nullable, Suunto"
         real sleep_hr_avg "nullable, Suunto"
