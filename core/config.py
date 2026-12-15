@@ -1,0 +1,58 @@
+"""All configuration, read from environment variables / `.env` only.
+
+This is the one place that touches the environment, so it can later be swapped for a
+secrets manager or host env vars. Secrets are excluded from `repr` so they can't leak into logs.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "csperftracker.sqlite"
+
+# Single-user for now. Every user-owned table already carries user_id (see core/db.py).
+DEFAULT_USER_ID = "local"
+
+
+@dataclass(frozen=True)
+class Settings:
+    faceit_api_key: str = field(default="", repr=False)
+    faceit_nickname: str = ""
+    leetify_api_key: str = field(default="", repr=False)
+    steam64_id: str = ""
+    suunto_email: str = ""
+    suunto_password: str = field(default="", repr=False)
+    db_path: Path = DEFAULT_DB_PATH
+    user_id: str = DEFAULT_USER_ID
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+    """Build settings from `environ`, or from `.env` plus the process environment if None.
+
+    Real environment variables win over `.env` values.
+    """
+    if environ is None:
+        load_dotenv(PROJECT_ROOT / ".env")
+        environ = os.environ
+
+    def get(name: str) -> str:
+        return environ.get(name, "").strip()
+
+    db_path = get("DB_PATH")
+    return Settings(
+        faceit_api_key=get("FACEIT_API_KEY"),
+        faceit_nickname=get("FACEIT_NICKNAME"),
+        leetify_api_key=get("LEETIFY_API_KEY"),
+        steam64_id=get("STEAM64_ID"),
+        suunto_email=get("SUUNTO_EMAIL"),
+        suunto_password=get("SUUNTO_PASSWORD"),
+        # A relative DB_PATH is relative to the project root, not the current directory.
+        db_path=PROJECT_ROOT / db_path if db_path else DEFAULT_DB_PATH,
+        user_id=get("USER_ID") or DEFAULT_USER_ID,
+    )

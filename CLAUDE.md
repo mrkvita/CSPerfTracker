@@ -166,7 +166,7 @@ Treat this as a codebase that may go public, even though today it's one user on 
   swap to a secrets manager / host env vars.
 - **Per-user data ready**: put a `user_id` column on user-owned tables (matches, daily log,
   sync state) from the start, even if it's always the same single user for now. Retrofitting later is painful.
-- **DB access behind `core/db.py` only**: parameterized queries, no string-built SQL, so
+- **DB access behind the `core/db/` package only** (one generic repository, a facade per entity): values always parameterized, SQL names only from validated table specs, so
   SQLite → hosted Postgres is a swap of one module. SQLite doesn't work on Streamlit Community Cloud
   (ephemeral disk), so a hosted DB is required for any deployment.
 - **Credentials of other users**: don't store third-party passwords. This matters most for Suunto:
@@ -213,12 +213,15 @@ views/                   # one file per page (not "pages/": that name triggers S
   health.py              # editable table of daily health data (the input page)
   matches.py             # plain tables of FACEIT stats and FACEIT matches
 core/models.py           # MatchRecord, DayRecord, WorkoutRecord
-core/db.py               # SQLite schema + read/write
+core/config.py           # all env / .env access, Settings dataclass
+core/db/                 # storage: generic Repository[T] + TableSpec (repository.py), one facade per
+                         # entity in facades/ (match_/day_/workout_/sync_state_facade.py),
+                         # database.py (wiring), connection.py (the one connection), schema.py
 sources/base.py          # MatchSource / DaySource protocols
 sources/faceit.py  sources/leetify.py  sources/suunto.py  sources/manual.py
 analysis/correlate.py
 data/                    # SQLite file + local caches (gitignored)
-design/                  # wireframes
+design/                  # wireframes, database diagram
 tests/
 .env.example  requirements.txt  pyproject.toml (tool config)  .gitignore
 ```

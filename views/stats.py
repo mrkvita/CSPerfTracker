@@ -10,3 +10,8 @@
 3. Day detail, shown below the chart when the user clicks one day in it:
    performance metrics + health metrics for that day, and a small graph.
 """
+
+import streamlit as st
+
+st.title("Stats")
+st.info("Not implemented yet (F4/F5).")

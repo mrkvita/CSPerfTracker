@@ -1,0 +1,77 @@
+# Database diagram
+
+SQLite schema as defined in [`core/db/schema.py`](../core/db/schema.py). Renders on GitHub and in
+VS Code with a Mermaid preview.
+
+```mermaid
+erDiagram
+    matches {
+        text user_id PK "part of primary key"
+        text match_id PK "FACEIT match id"
+        text played_at "ISO-8601, local tz"
+        text map
+        integer rounds
+        integer kills
+        integer deaths
+        integer assists
+        real adr "nullable"
+        real hs_pct "nullable"
+        integer won "0 or 1"
+        real rating "nullable, Leetify / demos"
+        real kast "nullable, demos only"
+        text source "faceit | leetify | demos"
+    }
+
+    days {
+        text user_id PK "part of primary key"
+        text day PK "ISO date"
+        text bedtime "nullable, manual or Suunto"
+        text wake_time "nullable, manual or Suunto"
+        integer coffee "nullable, 0 or 1, manual only"
+        integer mood "nullable, 1..5, manual only"
+        integer warmup_min "nullable, manual only"
+        integer endurance_min "nullable, sum of workouts"
+        integer strength_min "nullable, sum of workouts"
+        real sleep_hours "nullable, derived"
+        real deep_sleep_min "nullable, Suunto"
+        real rem_sleep_min "nullable, Suunto"
+        real sleep_hr_avg "nullable, Suunto"
+        real hrv_avg "nullable, Suunto"
+        real recovery "nullable, 0..1, Suunto"
+        integer steps "nullable, Suunto"
+        text source "manual | suunto | merged"
+    }
+
+    workouts {
+        integer id PK "autoincrement"
+        text user_id
+        text day "ISO date"
+        text type "endurance | strength"
+        integer minutes "greater than 0"
+        text source "manual | suunto"
+    }
+
+    sync_state {
+        text user_id PK "part of primary key"
+        text source PK "e.g. suunto"
+        text last_synced_at "ISO-8601"
+    }
+
+    days ||..o{ workouts : "same user_id + day"
+    days ||..o{ matches : "played_at date = day"
+```
+
+## Notes
+
+- **No foreign keys.** The dotted lines are logical links only, not enforced by the database:
+  - `workouts` belong to the `days` row with the same `user_id` and `day`. `days.endurance_min`
+    and `days.strength_min` are the sums of that day's workouts by type.
+  - `matches` are grouped by the date of `played_at` to build the per-day stat. A day can have no
+    matches, and a match can exist for a day without a `days` row.
+- **`user_id`** is on every table and in every query, so the app is ready for several users.
+  There is no `users` table yet; it comes with login if the app goes public.
+- **Dates and times** are ISO-8601 text (SQLite has no date type).
+- **Constraints** in the schema: `won` and `coffee` are 0/1, `mood` is 1..5, `recovery` is 0..1,
+  counts and minutes are not negative, and `workouts.minutes` is above 0.
+- **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and
+  source, and is not used until the Suunto work (F8).
