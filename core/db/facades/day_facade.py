@@ -61,6 +61,26 @@ def _with_sleep_hours(record: DayRecord) -> DayRecord:
     return replace(record, sleep_hours=hours)
 
 
+def _with_source(record: DayRecord, manual: frozenset[str], default: str) -> DayRecord:
+    """`record` labelled by what it actually holds, not by what it held before.
+
+    Manual fields and synced values (any other filled field) -> "merged"; only manual ->
+    "manual"; only synced -> "suunto". A row that holds nothing gets `default`.
+    """
+    has_synced = any(
+        getattr(record, name) is not None for name in _SYNCABLE_FIELDS if name not in manual
+    )
+    if manual and has_synced:
+        source = "merged"
+    elif manual:
+        source = "manual"
+    elif has_synced:
+        source = "suunto"
+    else:
+        source = default
+    return replace(record, source=source)
+
+
 def _with_workout_totals(record: DayRecord, workouts: Sequence[WorkoutRecord]) -> DayRecord:
     """`record` with endurance/strength minutes summed from that day's workouts.
 
@@ -223,15 +243,15 @@ class DayFacade:
             base = DayRecord(day=record.day) if stored is None else stored.record
             previous = frozenset() if stored is None else stored.manual_fields
             manual = (previous - chosen) | {name for name, v in values.items() if v is not None}
-            source = "manual" if stored is None or base.source == "manual" else "merged"
-            updated = replace(base, source=source, **values)
+            updated = replace(base, **values)
             if (
                 updated.bedtime is not None
                 and updated.wake_time is not None
                 and updated.wake_time <= updated.bedtime
             ):
                 raise ValueError("wake_time must be after bedtime")
-            self._repo.upsert_many(user_id, [StoredDay(_with_sleep_hours(updated), manual)])
+            labelled = _with_source(_with_sleep_hours(updated), manual, default="manual")
+            self._repo.upsert_many(user_id, [StoredDay(labelled, manual)])
 
     def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
         """Merge days fetched from a source (Suunto): fills gaps, never touches manual fields.
@@ -244,9 +264,9 @@ class DayFacade:
                 _require_aware_times(incoming)
                 stored = self._repo.get(user_id, incoming.day.isoformat())
                 if stored is None:
-                    merged = StoredDay(
-                        _with_sleep_hours(replace(incoming, source="suunto")), frozenset()
-                    )  # (its endurance/strength totals are not stored: derived from workouts)
+                    # (its endurance/strength totals are not stored: derived from workouts)
+                    record = _with_source(_with_sleep_hours(incoming), frozenset(), "suunto")
+                    merged = StoredDay(record, frozenset())
                 else:
                     changes = {
                         name: value
@@ -254,7 +274,7 @@ class DayFacade:
                         if name not in stored.manual_fields
                         and (value := getattr(incoming, name)) is not None
                     }
-                    source = "merged" if stored.manual_fields else "suunto"
-                    record = _with_sleep_hours(replace(stored.record, source=source, **changes))
+                    record = _with_sleep_hours(replace(stored.record, **changes))
+                    record = _with_source(record, stored.manual_fields, default="suunto")
                     merged = StoredDay(record, stored.manual_fields)
                 self._repo.upsert_many(user_id, [merged])

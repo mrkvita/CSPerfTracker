@@ -37,7 +37,7 @@ erDiagram
         real hrv_avg "nullable, Suunto"
         real recovery "nullable, 0..1, Suunto"
         integer steps "nullable, Suunto"
-        text source "manual | suunto | merged"
+        text source "manual | suunto | merged, derived from content"
         text manual_fields "comma-separated names of fields entered by hand"
     }
 

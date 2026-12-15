@@ -102,6 +102,8 @@ only write paths (no plain "upsert a whole day"). A manual field saved as empty 
 Instants (`played_at`, `bedtime`, `wake_time`, ...) are stored as fixed-layout UTC text (so ordering
 is by time, also across DST/sources) and returned in Europe/Prague; naive datetimes are rejected.
 `sleep_hours` is recomputed from the stored bedtime/wake_time on every write, never taken from a source.
+`DayRecord.source` is derived on every write from what the row holds: manual fields only -> "manual",
+synced values only -> "suunto", both -> "merged" (an empty row keeps the writer's label).
 `endurance_min` / `strength_min` are not stored in `days`: `DayFacade` sums them from `workouts` on read
 (so they always match; the form edits workouts, not these totals).
 

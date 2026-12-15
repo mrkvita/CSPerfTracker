@@ -364,6 +364,48 @@ def test_clearing_a_manual_field_hands_it_back_to_the_sync(db: Database) -> None
     assert stored.mood == 2
 
 
+def test_source_label_follows_what_the_row_holds(db: Database) -> None:
+    def source() -> str:
+        stored = db.days.get(USER, DAY)
+        assert stored is not None
+        return stored.source
+
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    assert source() == "manual"
+    db.days.merge_synced(USER, [DayRecord(day=DAY, steps=9000)])
+    assert source() == "merged"
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=None), ["mood"])  # last manual field cleared
+    assert source() == "suunto"
+    db.days.save_manual(USER, DayRecord(day=DAY, coffee=True), ["coffee"])
+    assert source() == "merged"
+
+
+def test_clearing_every_field_of_a_manual_row_keeps_a_sensible_label(db: Database) -> None:
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=3), ["mood"])
+    db.days.save_manual(USER, DayRecord(day=DAY, mood=None), ["mood"])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.mood, stored.source) == (None, "manual")  # nothing held: the form's default
+    db.days.merge_synced(USER, [DayRecord(day=DAY, steps=1000)])
+    assert db.days.get(USER, DAY) == DayRecord(day=DAY, steps=1000, source="suunto")
+
+
+def test_manual_times_over_synced_data_are_merged_then_suunto_when_cleared(db: Database) -> None:
+    bed = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
+    wake = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
+    db.days.merge_synced(USER, [DayRecord(day=DAY, hrv_avg=50.0)])
+    db.days.save_manual(
+        USER, DayRecord(day=DAY, bedtime=bed, wake_time=wake), ["bedtime", "wake_time"]
+    )
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert stored.source == "merged"
+    db.days.save_manual(USER, DayRecord(day=DAY), ["bedtime", "wake_time"])  # clear both
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.bedtime, stored.sleep_hours, stored.source) == (None, None, "suunto")
+
+
 def test_save_manual_rejects_fields_that_are_not_manual(db: Database) -> None:
     with pytest.raises(ValueError, match="Not manually editable"):
         db.days.save_manual(USER, DayRecord(day=DAY, hrv_avg=50.0), ["hrv_avg"])
