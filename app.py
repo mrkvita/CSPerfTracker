@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import streamlit as st
 
+from core.markdown import literal
 from core.refresh import refresh_matches
 from core.runtime import get_database, get_settings
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
@@ -25,8 +26,8 @@ def refresh_faceit() -> None:
             result = refresh_matches(
                 get_database(), source, FACEIT, settings.user_id, datetime.now(UTC)
             )
-    except FaceitError as exc:  # messages are written to be safe to show (no secrets)
-        st.sidebar.error(str(exc))
+    except FaceitError as exc:  # no secrets in it, but part of it comes from FACEIT: not Markdown
+        st.sidebar.error(literal(str(exc)))
     else:
         st.sidebar.success(f"{result.new_matches} new matches.")
 
