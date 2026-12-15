@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 
 from core.db.connection import Connector
 from core.db.facades.day_facade import DAY_SPEC, DayFacade
+from core.db.facades.elo_facade import ELO_SPEC, EloFacade
 from core.db.facades.match_facade import MATCH_SPEC, MatchFacade
 from core.db.facades.sync_state_facade import SYNC_STATE_SPEC, SyncStateFacade
 from core.db.facades.workout_facade import WORKOUT_SPEC, WorkoutFacade
@@ -30,10 +33,20 @@ class Database:
             self._connector.close()  # don't leave the connection open on a refused file
             raise
         self.matches = MatchFacade(Repository(self._connector, MATCH_SPEC))
+        self.elo = EloFacade(Repository(self._connector, ELO_SPEC))
         workouts = Repository(self._connector, WORKOUT_SPEC)
         self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)
         self.workouts = WorkoutFacade(workouts)
         self.sync_state = SyncStateFacade(Repository(self._connector, SYNC_STATE_SPEC))
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Make several facade calls one atomic write: all are saved, or none if one fails.
+
+        Nested use joins the outer transaction. The connection itself is never exposed.
+        """
+        with self._connector.transaction():
+            yield
 
     def close(self) -> None:
         self._connector.close()

@@ -2,9 +2,9 @@
 
 SQLite has no native date/time types, everything is text:
 - dates (`day`) are plain ISO dates, which sort chronologically;
-- instants (`played_at`, `bedtime`, `wake_time`, `last_synced_at`) are UTC text in one fixed
-  layout, so text order is time order. A text that kept each source's own offset would NOT sort
-  by time (02:30+02:00 is earlier than 02:15+01:00). See core/db/timestamps.py.
+- instants (`played_at`, `bedtime`, `wake_time`, `last_synced_at`, `taken_at`) are UTC text in
+  one fixed layout, so text order is time order. A text that kept each source's own offset would
+  NOT sort by time (02:30+02:00 is earlier than 02:15+01:00). See core/db/timestamps.py.
 """
 
 from __future__ import annotations
@@ -16,12 +16,24 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
-_MIGRATIONS: dict[int, str] = {}
+_ELO_SNAPSHOTS = """
+CREATE TABLE IF NOT EXISTS elo_snapshots (
+    user_id  TEXT    NOT NULL,
+    taken_at TEXT    NOT NULL,
+    elo      INTEGER NOT NULL CHECK (elo >= 0),
+    PRIMARY KEY (user_id, taken_at)
+);
+"""
 
-_SCHEMA = """
+_MIGRATIONS: dict[int, str] = {
+    1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
+}
+
+_SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS matches (
     user_id   TEXT    NOT NULL,
     match_id  TEXT    NOT NULL,
@@ -78,6 +90,8 @@ CREATE TABLE IF NOT EXISTS sync_state (
     PRIMARY KEY (user_id, source)
 );
 """
+    + _ELO_SNAPSHOTS
+)
 
 
 class SchemaVersionError(RuntimeError):
