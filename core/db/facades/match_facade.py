@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 
 from core.db.repository import Repository, TableSpec
-from core.db.timestamps import from_db, to_db
+from core.db.timestamps import from_db, local_day_bounds, to_db
 from core.models import MatchRecord
 
 
@@ -82,6 +82,10 @@ class MatchFacade:
     def list_all(self, user_id: str) -> list[MatchRecord]:
         """All stored matches, oldest first."""
         return self._repo.select(user_id)
+
+    def list_range(self, user_id: str, first: date, last: date) -> list[MatchRecord]:
+        """Matches played on the local (Europe/Prague) days `first` to `last` inclusive."""
+        return self._repo.select(user_id, value_range=local_day_bounds(first, last))
 
     def latest_played_at(self, user_id: str) -> datetime | None:
         """Finish time of the newest stored match (for incremental refresh)."""

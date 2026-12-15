@@ -21,7 +21,7 @@ from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from core.db.repository import Repository, TableSpec
-from core.db.timestamps import from_db, require_aware, to_db
+from core.db.timestamps import date_bounds, from_db, require_aware, to_db
 from core.models import DayRecord, WorkoutRecord
 
 # Fields the user can enter by hand. Only these are tracked in `manual_fields`.
@@ -175,10 +175,9 @@ class DayFacade:
 
     def get(self, user_id: str, day: date) -> DayRecord | None:
         """The day with workout totals filled in, or None if it has neither a row nor workouts."""
-        iso = day.isoformat()
         with self._repo.transaction():  # one consistent snapshot of both tables
-            stored = self._repo.get(user_id, iso)
-            workouts = self._workouts.select(user_id, date_range=(iso, iso))
+            stored = self._repo.get(user_id, day.isoformat())
+            workouts = self._workouts.select(user_id, value_range=date_bounds(day, day))
         if stored is None and not workouts:
             return None
         record = _workout_only_day(day, workouts) if stored is None else stored.record
@@ -186,10 +185,10 @@ class DayFacade:
 
     def list_range(self, user_id: str, start: date, end: date) -> list[DayRecord]:
         """Days from `start` to `end` inclusive, oldest first, with workout totals filled in."""
-        bounds = (start.isoformat(), end.isoformat())
+        bounds = date_bounds(start, end)
         with self._repo.transaction():  # one consistent snapshot of both tables
-            rows = {s.record.day: s.record for s in self._repo.select(user_id, date_range=bounds)}
-            workouts = self._workouts.select(user_id, date_range=bounds)
+            rows = {s.record.day: s.record for s in self._repo.select(user_id, value_range=bounds)}
+            workouts = self._workouts.select(user_id, value_range=bounds)
         by_day: dict[date, list[WorkoutRecord]] = {}
         for workout in workouts:
             by_day.setdefault(workout.day, []).append(workout)

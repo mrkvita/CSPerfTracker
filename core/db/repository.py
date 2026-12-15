@@ -32,7 +32,7 @@ class TableSpec(Generic[T]):  # noqa: UP046 (project targets Python 3.11, PEP 69
     from_row: Callable[[sqlite3.Row], T]
     key: tuple[str, ...] = ()  # columns that, with user_id, identify a row; () = no natural key
     order_by: tuple[str, ...] = ()  # default sort; may include columns not in `columns` (rowid)
-    range_column: str | None = None  # column used by `select(date_range=...)`
+    range_column: str | None = None  # column used by `select(value_range=...)`
 
     def __post_init__(self) -> None:
         names = (self.table, *self.columns, *self.order_by)
@@ -92,18 +92,22 @@ class Repository(Generic[T]):  # noqa: UP046
         self,
         user_id: str,
         *,
-        date_range: tuple[str, str] | None = None,
+        value_range: tuple[str, str] | None = None,
         descending: bool = False,
         limit: int | None = None,
     ) -> list[T]:
-        """Rows in the spec's default order, optionally limited to an inclusive range."""
+        """Rows in the spec's default order, optionally limited to `lo <= range_column < hi`.
+
+        The range is half-open and compares stored text, so build the bounds with
+        `date_bounds` (date columns) or `local_day_bounds` (timestamp columns).
+        """
         sql = self._select_sql
         params: list[object] = [user_id]
-        if date_range is not None:
+        if value_range is not None:
             if self._spec.range_column is None:
                 raise ValueError(f"Table {self._spec.table} has no range column")
-            sql += f" AND {self._spec.range_column} BETWEEN ? AND ?"
-            params.extend(date_range)
+            sql += f" AND {self._spec.range_column} >= ? AND {self._spec.range_column} < ?"
+            params.extend(value_range)
         if self._spec.order_by:
             direction = " DESC" if descending else ""
             sql += " ORDER BY " + ", ".join(f"{c}{direction}" for c in self._spec.order_by)

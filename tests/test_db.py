@@ -402,6 +402,42 @@ def test_latest_match_is_chosen_by_instant_not_by_text(db: Database) -> None:
     assert latest.astimezone(UTC) == later.played_at.astimezone(UTC)
 
 
+def test_match_day_range_uses_local_days_and_includes_the_last_day(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    day = date(2026, 7, 1)  # summer time: Prague is UTC+2
+    matches = [
+        make_match("prev_evening", played_at=datetime(2026, 6, 30, 23, 59, tzinfo=prague)),
+        make_match("just_after_midnight", played_at=datetime(2026, 7, 1, 0, 30, tzinfo=prague)),
+        make_match("evening", played_at=datetime(2026, 7, 1, 20, 30, tzinfo=prague)),
+        make_match("next_midnight", played_at=datetime(2026, 7, 2, 0, 0, tzinfo=prague)),
+    ]
+    db.matches.upsert_many(USER, matches)
+    on_day = [m.match_id for m in db.matches.list_range(USER, day, day)]
+    assert on_day == ["just_after_midnight", "evening"]  # 00:30+02:00 is 22:30Z on June 30
+    both = db.matches.list_range(USER, date(2026, 6, 30), day)
+    assert [m.match_id for m in both] == ["prev_evening", "just_after_midnight", "evening"]
+
+
+def test_match_day_range_on_dst_change_days(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    day = date(2026, 10, 25)  # 25 hours long: 02:00-03:00 happens twice
+    db.matches.upsert_many(
+        USER,
+        [
+            make_match(
+                "first_pass", played_at=datetime(2026, 10, 25, 2, 30, tzinfo=prague, fold=0)
+            ),
+            make_match(
+                "second_pass", played_at=datetime(2026, 10, 25, 2, 15, tzinfo=prague, fold=1)
+            ),
+            make_match("late", played_at=datetime(2026, 10, 25, 23, 59, tzinfo=prague)),
+            make_match("next_day", played_at=datetime(2026, 10, 26, 0, 1, tzinfo=prague)),
+        ],
+    )
+    ids = [m.match_id for m in db.matches.list_range(USER, day, day)]
+    assert ids == ["first_pass", "second_pass", "late"]
+
+
 def test_matches_from_different_zones_sort_together(db: Database) -> None:
     utc_match = make_match("utc", played_at=datetime(2026, 7, 1, 18, 0, tzinfo=UTC))
     prague_match = make_match(

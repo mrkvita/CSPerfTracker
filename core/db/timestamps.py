@@ -9,7 +9,7 @@ ones can't be compared).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from core.config import LOCAL_TIMEZONE
@@ -32,3 +32,19 @@ def to_db(value: datetime) -> str:
 def from_db(text: str) -> datetime:
     """The stored instant, in the local time zone."""
     return require_aware(datetime.fromisoformat(text)).astimezone(_LOCAL_TZ)
+
+
+def date_bounds(first: date, last: date) -> tuple[str, str]:
+    """Half-open bounds `[first, last + 1 day)` for a column of plain ISO dates."""
+    return first.isoformat(), (last + timedelta(days=1)).isoformat()
+
+
+def local_day_bounds(first: date, last: date) -> tuple[str, str]:
+    """Half-open bounds for a column of instants: from local midnight of `first` up to (not
+    including) local midnight after `last`. Use this, not `date_bounds`, for timestamp columns:
+    comparing a date to a full timestamp drops the last day, and the UTC text's own date is not
+    the local date.
+    """
+    start = datetime.combine(first, time.min, tzinfo=_LOCAL_TZ)
+    end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=_LOCAL_TZ)
+    return to_db(start), to_db(end)

@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from datetime import date
 
 from core.db.repository import Repository, TableSpec
+from core.db.timestamps import date_bounds
 from core.models import WorkoutRecord
 
 MANUAL = "manual"
@@ -54,7 +55,7 @@ class WorkoutFacade:
 
     def list_range(self, user_id: str, start: date, end: date) -> list[WorkoutRecord]:
         """Workouts from `start` to `end` inclusive, oldest first."""
-        return self._repo.select(user_id, date_range=(start.isoformat(), end.isoformat()))
+        return self._repo.select(user_id, value_range=date_bounds(start, end))
 
     def save_manual(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
         """Replace all of the day's workouts (including Suunto ones) with the manual ones given.
@@ -72,7 +73,7 @@ class WorkoutFacade:
         items = list(workouts)
         _check(day, items, manual=False)
         with self._repo.transaction():
-            existing = self._repo.select(user_id, date_range=(day.isoformat(), day.isoformat()))
+            existing = self._repo.select(user_id, value_range=date_bounds(day, day))
             if any(w.source == MANUAL for w in existing):
                 return False
             self._repo.delete_where(user_id, "day", day.isoformat())
