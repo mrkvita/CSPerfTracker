@@ -176,6 +176,26 @@ def test_paging_that_makes_no_progress_is_an_error() -> None:
         FaceitSource(Stuck(newest_first(700)), "nick").fetch_matches(None)
 
 
+def test_a_match_repeated_across_pages_is_returned_once() -> None:
+    # A match that finishes while paging shifts the list, so the last item of one page
+    # reappears as the first item of the next.
+    items = newest_first(150)
+    shifted = FakeClient(items)
+    original = shifted.get_match_stats
+
+    def repeating(
+        player_id: str, offset: int, limit: int, before_ms: int | None = None
+    ) -> Mapping[str, Any]:
+        page = dict(original(player_id, offset, limit, before_ms))
+        if offset == 100:
+            page["items"] = [items[99], *page["items"]]
+        return page
+
+    shifted.get_match_stats = repeating  # type: ignore[method-assign]
+    matches = FaceitSource(shifted, "nick").fetch_matches(None)
+    assert [m.match_id for m in matches] == [f"m{n}" for n in range(150)]
+
+
 def test_exactly_one_full_window_ends_cleanly() -> None:
     matches = FaceitSource(FakeClient(newest_first(300)), "nick").fetch_matches(None)
     assert len(matches) == 300

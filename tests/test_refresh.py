@@ -83,6 +83,11 @@ def test_second_refresh_is_incremental_and_counts_only_new(db: Database) -> None
     assert len(db.matches.list_all(USER)) == 3
 
 
+def test_a_duplicate_in_the_fetched_list_counts_once(db: Database) -> None:
+    source = PlainSource([match("a", 10), match("a", 10), match("b", 11)])
+    assert refresh_matches(db, source, "faceit", USER, NOW).new_matches == 2
+
+
 def test_source_without_elo_stores_no_snapshot(db: Database) -> None:
     result = refresh_matches(db, PlainSource([match("a", 10)]), "faceit", USER, NOW)
     assert result.elo is None

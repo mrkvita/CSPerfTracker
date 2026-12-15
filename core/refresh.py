@@ -31,4 +31,4 @@ def refresh_matches(
     if elo is not None:
         db.elo.add(user_id, now, elo)
     db.sync_state.set_last_sync(user_id, source_name, now)
-    return RefreshResult(new_matches=sum(m.match_id not in known for m in matches), elo=elo)
+    return RefreshResult(new_matches=len({m.match_id for m in matches} - known), elo=elo)

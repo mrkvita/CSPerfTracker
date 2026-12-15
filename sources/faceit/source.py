@@ -42,7 +42,7 @@ class FaceitSource:
         list: the caller only asks for newer matches next time, so a gap would never be filled.
         """
         player_id = self._profile().player_id
-        matches: list[MatchRecord] = []
+        matches: dict[str, MatchRecord] = {}  # by match id: offset paging can repeat an item
         skipped = 0
         before_ms: int | None = None
         requests_made = 0
@@ -63,7 +63,7 @@ class FaceitSource:
                         done = True  # newest first: everything after this is older
                         break
                     else:
-                        matches.append(match)
+                        matches[match.match_id] = match
                         oldest_ms = round(match.played_at.timestamp() * 1000)
                 if done or len(items) < PAGE_SIZE:
                     done = True
@@ -82,8 +82,7 @@ class FaceitSource:
             )
         if skipped:
             _log.warning("Skipped %d FACEIT matches with missing or invalid stats", skipped)
-        matches.sort(key=lambda m: m.played_at)
-        return matches
+        return sorted(matches.values(), key=lambda m: m.played_at)
 
     def fetch_elo(self) -> int | None:
         """Current CS2 Elo, or None if the profile has no CS2 data."""
