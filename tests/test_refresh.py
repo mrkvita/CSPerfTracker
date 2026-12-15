@@ -1,3 +1,4 @@
+import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
@@ -86,6 +87,23 @@ def test_second_refresh_is_incremental_and_counts_only_new(db: Database) -> None
 def test_a_duplicate_in_the_fetched_list_counts_once(db: Database) -> None:
     source = PlainSource([match("a", 10), match("a", 10), match("b", 11)])
     assert refresh_matches(db, source, "faceit", USER, NOW).new_matches == 2
+
+
+def test_failed_write_rolls_back_the_whole_refresh(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db.sync_state, "set_last_sync", broken)  # the last of the three writes
+    with pytest.raises(sqlite3.OperationalError):
+        refresh_matches(db, EloAwareSource([match("a", 10)], elo=2100), "faceit", USER, NOW)
+    assert db.matches.list_all(USER) == []  # matches and Elo snapshot were not kept
+    assert db.elo.list_all(USER) == []
+    monkeypatch.undo()  # the database is healthy again
+    # ...so repeating the refresh works and counts the match as new
+    result = refresh_matches(db, EloAwareSource([match("a", 10)], elo=2100), "faceit", USER, NOW)
+    assert result.new_matches == 1
 
 
 def test_source_without_elo_stores_no_snapshot(db: Database) -> None:

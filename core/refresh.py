@@ -21,14 +21,15 @@ def refresh_matches(
     """Fetch matches newer than the last stored one and store them.
 
     If the source can also report Elo (`EloSource`), a snapshot is stored too. `source_name` keys
-    the "last synced" time in `sync_state`. Nothing is written if a fetch fails, so a failed
-    refresh can simply be repeated.
+    the "last synced" time in `sync_state`. Nothing is written if a fetch or a write fails, so a
+    failed refresh can simply be repeated.
     """
     known = {m.match_id for m in db.matches.list_all(user_id)}
     matches = source.fetch_matches(db.matches.latest_played_at(user_id))
     elo = source.fetch_elo() if isinstance(source, EloSource) else None
-    db.matches.upsert_many(user_id, matches)
-    if elo is not None:
-        db.elo.add(user_id, now, elo)
-    db.sync_state.set_last_sync(user_id, source_name, now)
+    with db.transaction():  # all three writes or none, so a failed refresh can be repeated
+        db.matches.upsert_many(user_id, matches)
+        if elo is not None:
+            db.elo.add(user_id, now, elo)
+        db.sync_state.set_last_sync(user_id, source_name, now)
     return RefreshResult(new_matches=len({m.match_id for m in matches} - known), elo=elo)

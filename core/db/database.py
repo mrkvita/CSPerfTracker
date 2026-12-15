@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
 
@@ -36,6 +38,15 @@ class Database:
         self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)
         self.workouts = WorkoutFacade(workouts)
         self.sync_state = SyncStateFacade(Repository(self._connector, SYNC_STATE_SPEC))
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Make several facade calls one atomic write: all are saved, or none if one fails.
+
+        Nested use joins the outer transaction. The connection itself is never exposed.
+        """
+        with self._connector.transaction():
+            yield
 
     def close(self) -> None:
         self._connector.close()
