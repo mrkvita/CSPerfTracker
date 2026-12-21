@@ -22,6 +22,7 @@ def sleep(start: str, end: str, duration_min: float, **extra: Any) -> dict[str, 
         "lightSleepDuration": 240 * 60.0,
         "remSleepDuration": 100 * 60.0,
         "avgHrv": 61.26,
+        "quality": 0.7849,
     }
     data.update(extra)
     return {"timestamp": start, "entryData": data}
@@ -37,6 +38,7 @@ def test_maps_a_night_to_the_day_it_ends() -> None:
     assert day.wake_time == datetime(2026, 12, 21, 7, 30, tzinfo=PRAGUE)
     assert (day.deep_sleep_min, day.rem_sleep_min) == (90.0, 100.0)
     assert (day.sleep_hr_avg, day.hrv_avg, day.source) == (52.0, 61.3, "suunto")
+    assert day.sleep_quality == 0.785
     assert day.sleep_hours is None  # derived by the database on write, never taken from a source
 
 
@@ -93,6 +95,7 @@ def test_missing_optional_fields_stay_none() -> None:
     }
     [day] = parse_sleep_days([bare])
     assert (day.deep_sleep_min, day.rem_sleep_min, day.sleep_hr_avg, day.hrv_avg) == (None,) * 4
+    assert day.sleep_quality is None
 
 
 def test_bad_entries_are_skipped() -> None:
@@ -119,6 +122,8 @@ def test_nonsense_stage_values_become_none() -> None:
         deepSleepDuration=-5,
         remSleepDuration="lots",
         avgHrv=float("inf"),
+        quality=1.7,
     )
     [day] = parse_sleep_days([entry])
     assert (day.deep_sleep_min, day.rem_sleep_min, day.hrv_avg) == (None, None, None)
+    assert day.sleep_quality is None

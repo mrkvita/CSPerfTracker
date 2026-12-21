@@ -85,6 +85,7 @@ def _to_record(day: date, sleep: _Sleep) -> DayRecord:
         rem_sleep_min=_minutes(data.get("remSleepDuration")),
         sleep_hr_avg=_round(_number(data.get("hrAvg"))),
         hrv_avg=_round(_number(data.get("avgHrv"))),
+        sleep_quality=_unit_interval(data.get("quality")),
         source="suunto",
     )
 
@@ -109,6 +110,12 @@ def _number(value: object) -> float | None:
 
 def _round(value: float | None) -> float | None:
     return None if value is None else round(value, 1)
+
+
+def _unit_interval(value: object) -> float | None:
+    """A number between 0 and 1 (Suunto's `quality`), else None."""
+    number = _number(value)
+    return None if number is None or not 0 <= number <= 1 else round(number, 3)
 
 
 def _minutes(seconds: object) -> float | None:

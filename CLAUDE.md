@@ -80,6 +80,7 @@ class DayRecord:              # one row per calendar day
     rem_sleep_min: float | None       # Suunto only
     sleep_hr_avg: float | None        # Suunto only
     hrv_avg: float | None             # Suunto only
+    sleep_quality: float | None       # Suunto only, 0..1 (Suunto's own score, formula not published)
     recovery: float | None            # Suunto, 0..1
     steps: int | None                 # Suunto
     source: str                       # "manual" | "suunto" | "merged"
@@ -160,6 +161,10 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   - `/v1/sleep/export` → `bedtimeStart`, `bedtimeEnd`, `duration`, `deepSleepDuration`,
     `lightSleepDuration`, `remSleepDuration` (seconds), `hrAvg`, `hrMin`, `isNap`,
     optional `quality`, `avgHrv`, `maxSpo2`. Skip naps; a sleep ending on day D belongs to day D.
+    Checked against a real export (`sources/suunto/mapper.py`): each sleep is repeated many times and can
+    return with the same `bedtimeStart` and a later `bedtimeEnd` (latest end wins); `isNap` can be missing
+    (a night); a day can have a second, shorter unflagged sleep (the longest one per day wins); `quality`
+    is 0..1 with no published formula; `feeling` is always 5 (a default, ignored).
   - `/v1/sleepstages/export` → `{stage: AWAKE|REM|LIGHT|DEEP, duration}`
   - `/v1/recovery/export` → `{balance: 0..1, stressState: int}`
   - `/v1/activity/export` → `{hr, stepCount, energyConsumption (J)}`
@@ -220,8 +225,8 @@ Treat this as a codebase that may go public, even though today it's one user on 
   the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
   the exact Pearson r only in a tooltip).
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
-  warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
-  steps) become extra factors once synced.
+  warm-up minutes, workout minutes (endurance, strength). Suunto sleep quality (0..1) is a factor already (F8);
+  the other Suunto extras (HRV, recovery, deep/REM, steps) become factors once synced.
 - **Lifestyle score** (decided; the full rules and a worked formula are in `README.md`): each factor is
   scaled to 0–1 and combined into one number per day with a fixed weighted average. It is built from the
   inputs only (no performance data), so it is the same for every stat and on every page. It is plotted
@@ -294,8 +299,8 @@ tests/
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
   first, paged; page controls under it), the Save button and fading messages under that.
   Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
-  min). Suunto pre-fills what it can. Date stays first; all read-only columns (Sleep (h), and from F7 on
-  "Day score") sit at the far right.
+  min). Suunto pre-fills what it can. Date stays first; all read-only columns (Sleep (h), "Sleep quality (%)" (Suunto only,
+  empty for days without it) and "Day score") sit at the far right.
   - Times are typed as 24-hour text (`8:30`, `830`, `23:15`, `8h30`; see `sources/manual/parsing.py`).
     The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
     (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.

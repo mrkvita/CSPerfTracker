@@ -103,7 +103,9 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
     path = tmp_path / "test.sqlite"
     conn = sqlite3.connect(path)  # a v3 database: the matches table without rounds_won
     conn.executescript(
-        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "")
+        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "").replace(
+            "sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", ""
+        )
         + "PRAGMA user_version = 3;"
     )
     conn.execute(
@@ -125,6 +127,39 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
         assert migrated.sync_state.get_last_sync(USER, "suunto") is not None
         migrated.matches.upsert_many(USER, [make_match(rounds_won=13)])
     assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_v4_database_gets_the_sleep_quality_column(tmp_path: Path) -> None:
+    path = tmp_path / "v4.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "ALTER TABLE days DROP COLUMN sleep_quality;"
+        " INSERT INTO days (user_id, day, source) VALUES ('local', '2026-12-01', 'suunto');"
+        " PRAGMA user_version = 4;"
+    )
+    conn.close()
+    assert "sleep_quality" not in _columns(path, "days")
+    with Database(path) as migrated:
+        assert migrated.days.get(USER, date(2026, 12, 1)) == DayRecord(
+            day=date(2026, 12, 1), source="suunto"
+        )
+        migrated.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=0.62, hrv_avg=60.0)])
+        stored = migrated.days.get(USER, DAY)
+        assert stored is not None and stored.sleep_quality == 0.62
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_sleep_quality_out_of_range_is_refused(db: Database) -> None:
+    with pytest.raises(sqlite3.IntegrityError):
+        db.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=1.5)])
+
+
+def test_sync_keeps_sleep_quality_when_a_later_sync_has_none(db: Database) -> None:
+    db.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=0.5)])
+    db.days.merge_synced(USER, [DayRecord(day=DAY, hrv_avg=55.0)])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None and (stored.sleep_quality, stored.hrv_avg) == (0.5, 55.0)
 
 
 def test_missing_migration_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -721,6 +756,7 @@ def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -
         DROP INDEX idx_workouts_user_day;
         DROP TABLE workouts;
         ALTER TABLE matches DROP COLUMN rounds_won;
+        ALTER TABLE days DROP COLUMN sleep_quality;
         CREATE TABLE workouts (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, day TEXT NOT NULL,
             type TEXT NOT NULL, minutes INTEGER NOT NULL CHECK (minutes > 0),

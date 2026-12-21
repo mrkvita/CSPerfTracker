@@ -36,6 +36,7 @@ erDiagram
         real rem_sleep_min "nullable, Suunto"
         real sleep_hr_avg "nullable, Suunto"
         real hrv_avg "nullable, Suunto"
+        real sleep_quality "nullable, 0..1, Suunto"
         real recovery "nullable, 0..1, Suunto"
         integer steps "nullable, Suunto"
         text source "manual | suunto | merged, derived from content"
