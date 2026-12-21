@@ -16,7 +16,7 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
 _ELO_SNAPSHOTS = """
@@ -65,11 +65,22 @@ _SLEEP_QUALITY = """
 ALTER TABLE days ADD COLUMN sleep_quality REAL CHECK (sleep_quality BETWEEN 0 AND 1);
 """
 
+# v6 (F9): F8 stored Suunto's sleep heart rate as it came, in beats per second and rounded to one
+# decimal (1.0), and HRV 0.0 which means "not measured". Both are cleared (Suunto is their only
+# source), and Suunto's sync time is forgotten: the next sync reads the whole history, which
+# refills them and also brings the workouts and steps that F9 added.
+_SUUNTO_UNITS = """
+UPDATE days SET sleep_hr_avg = NULL;
+UPDATE days SET hrv_avg = NULL WHERE hrv_avg <= 0;
+DELETE FROM sync_state WHERE source = 'suunto';
+"""
+
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
     2: _WORKOUTS_ALLOW_ZERO,  # v3: 0-minute manual workouts for F3
     3: _MATCH_SCORE,  # v4: match score for F6
     4: _SLEEP_QUALITY,  # v5: Suunto sleep quality for F8
+    5: _SUUNTO_UNITS,  # v6: bpm and HRV fixes, full Suunto re-read for F9
 }
 
 _SCHEMA = (
