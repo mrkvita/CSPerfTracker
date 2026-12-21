@@ -294,6 +294,9 @@ tests/
   except small planning commits (BACKLOG.md / CLAUDE.md).
 - Flow per feature: implement → open the PR → run `/code-review` on the open PR (posts the findings)
   → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
+- **Each review fix gets its own commit**: one commit per finding (the message names it), never several
+  findings squeezed into one commit, so each fix can be read and reverted on its own. Run Ruff, mypy and
+  pytest before each of these commits, then push.
 - The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).
 
 ## Open questions
