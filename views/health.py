@@ -1,7 +1,8 @@
 """Health page (wireframe p.1): where health data is entered.
 
 Summary cards over all days, then an editable table, one row per day (newest first), columns:
-fall asleep | wake-up | sleep duration | coffee | workouts (endurance, strength) | mood | warm-up
+fall asleep | wake-up | coffee | workouts (endurance, strength) | mood | warm-up | sleep duration
+| day score (the last two are read-only)
 Suunto fills sleep + workouts when synced; every cell stays editable by hand. The table is paged
 (days per page picked above it, page controls below it) and empty days can be hidden. Edits are
 saved with the button below the table, all at once.
@@ -18,6 +19,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+from analysis.lifestyle import lifestyle_scores
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
@@ -87,18 +89,22 @@ def _clock_text(value: time | None) -> str | None:
     return None if value is None else f"{value:%H:%M}"
 
 
-def _to_frame(rows: list[DayRow], hours: list[float | None]) -> pd.DataFrame:
+def _to_frame(
+    rows: list[DayRow], hours: list[float | None], scores: list[float | None]
+) -> pd.DataFrame:
+    """The table; the read-only columns (Sleep (h), Day score) sit at the far right."""
     return pd.DataFrame(
         {
             "Day": [r.day for r in rows],
             "Fall asleep": [_clock_text(r.bedtime) for r in rows],
             "Wake up": [_clock_text(r.wake_time) for r in rows],
-            "Sleep (h)": pd.array(hours, dtype="Float64"),
             "Coffee": [None if r.coffee is None else COFFEE_OPTIONS[r.coffee] for r in rows],
             "Endurance (min)": pd.array([r.endurance_min for r in rows], dtype="Int64"),
             "Strength (min)": pd.array([r.strength_min for r in rows], dtype="Int64"),
             "Mood": [_mood_label(r.mood) for r in rows],
             "Warm-up (min)": pd.array([r.warmup_min for r in rows], dtype="Int64"),
+            "Sleep (h)": pd.array(hours, dtype="Float64"),
+            "Day score": pd.array(scores, dtype="Float64"),
         }
     )
 
@@ -151,7 +157,12 @@ def _from_frame(frame: pd.DataFrame) -> list[DayRow]:
     return rows
 
 
-def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) -> None:
+CARDS_PER_ROW = 3
+
+
+def _show_summary(
+    rows: list[DayRow], stored_sleep: dict[date, float | None], day_scores: dict[date, float]
+) -> None:
     """Metric cards over all the days given (not just the page on screen)."""
     logged = sum(1 for r in rows if r != DayRow(day=r.day))
     sleeps = [h for h in stored_sleep.values() if h is not None]
@@ -159,6 +170,7 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
     coffee = [r.coffee for r in rows if r.coffee is not None]
     workout_min = sum((r.endurance_min or 0) + (r.strength_min or 0) for r in rows)
     avg_sleep = sum(sleeps) / len(sleeps) if sleeps else None
+    avg_score = sum(day_scores.values()) / len(day_scores) if day_scores else None
     # (round() would round halves to the even number: 2.5 -> 2 but 3.5 -> 4)
     avg_mood = floor(sum(moods) / len(moods) + 0.5) if moods else None
     # (key, label, value): the key becomes the CSS class `st-key-card-<key>` that colors the card;
@@ -177,10 +189,13 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
         ),
         ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
         ("workout", "Workout time", f"{workout_min} min"),
+        ("score", "Avg day score", "–" if avg_score is None else f"{avg_score:.2f}"),
     ]
-    for column, (key, label, value) in zip(st.columns(len(cards)), cards, strict=True):
-        with column, st.container(border=True, key=f"card-{key}"):
-            st.metric(label, value, border=False)
+    for start in range(0, len(cards), CARDS_PER_ROW):  # rows of three, so the cards don't squash
+        row = cards[start : start + CARDS_PER_ROW]
+        for column, (key, label, value) in zip(st.columns(CARDS_PER_ROW), row, strict=False):
+            with column, st.container(border=True, key=f"card-{key}"):
+                st.metric(label, value, border=False)
 
 
 def _pin_today() -> None:
@@ -241,7 +256,8 @@ stored_days = db.days.list_range(user_id, date.min, today)  # read once, used th
 first_day = _first_day(today, stored_days)
 all_rows = build_rows(stored_days, first_day, today)
 stored_sleep = {d.day: d.sleep_hours for d in stored_days}
-_show_summary(all_rows, stored_sleep)
+day_scores = lifestyle_scores(stored_days)
+_show_summary(all_rows, stored_sleep, day_scores)
 
 with st.container(border=True, key="daily-log"):
     title_column, size_label, size_column, hide_column = st.columns(
@@ -275,7 +291,11 @@ with st.container(border=True, key="daily-log"):
     st.session_state["health_page"] = page  # (clamped: the size or the filter may have shrunk it)
     original = visible[(page - 1) * size : page * size]
 
-    shown = _to_frame(original, [stored_sleep.get(r.day) for r in original])
+    shown = _to_frame(
+        original,
+        [stored_sleep.get(r.day) for r in original],
+        [day_scores.get(r.day) for r in original],
+    )
     stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
     mood_options = [*MOOD_OPTIONS.values(), *map(str, stray_moods)]  # (the table needs them listed)
     # fit the table to its rows (plus the header), so few rows leave no empty space below
@@ -288,7 +308,7 @@ with st.container(border=True, key="daily-log"):
             width="stretch",
             height=table_height,
             row_height=ROW_HEIGHT,
-            disabled=["Day", "Sleep (h)"],
+            disabled=["Day", "Sleep (h)", "Day score"],
             column_config={
                 "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
                 "Fall asleep": st.column_config.TextColumn(
@@ -301,6 +321,14 @@ with st.container(border=True, key="daily-log"):
                     "Sleep (h)",
                     format="%.1f",
                     help="Calculated from fall asleep and wake up, after saving.",
+                ),
+                "Day score": st.column_config.NumberColumn(
+                    "Day score",
+                    format="%.2f",
+                    help=(
+                        "Lifestyle score of the day (0 to 1), after saving. Needs sleep, both "
+                        "times, coffee and mood, and a week of earlier days for your usual times."
+                    ),
                 ),
                 "Coffee": st.column_config.SelectboxColumn(
                     "Coffee",

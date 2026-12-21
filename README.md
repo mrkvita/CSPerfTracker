@@ -17,7 +17,7 @@ performance stat, plus one combined lifestyle score.
 ## Lifestyle score
 
 One number per day, 0 to 1, that combines the daily factors. It uses only the logged inputs
-(never performance data), so a day has the same score for every stat. Planned (feature F7).
+(never performance data), so a day has the same score for every stat.
 
 Each factor is scaled to 0..1, then combined with a weighted average:
 
@@ -38,11 +38,16 @@ The weights add up to 1: `5 x 0.17 + 0.07 + 2 x 0.04 = 1`.
 score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that count that day
 ```
 
-- **Usual time** = median of the previous 14 days. A day without a baseline gets no score.
+- **Usual time** = median of the previous 14 days, needing at least 7 logged days in that window.
+  A day without a baseline gets no score.
 - **Rest days:** a workout type with 0 minutes is left out of the average, so the other weights are
   rescaled to add up to 1. Resting does not lower the score.
 - **Required inputs:** sleep, fall asleep time, wake-up time, coffee and mood. A day missing one has
   no score. An empty warm-up or workout counts as 0 minutes.
+- **Known limitation:** timing is measured on a clock that wraps at noon (fall asleep) and at midnight
+  (wake-up). If your usual fall asleep time drifts to around 11:00, falling asleep at 12:30 counts as
+  about 22 h away and scores 0, although it is 1.5 h away. Wake-up times near midnight have the same
+  problem. This only matters for sleep times near those points, so it is accepted for now.
 - **Min-max with one distinct value** so far scores 0.5.
 - **Sleep range:** 7 h or more is the AASM/SRS consensus for adults; the 4 h and 12 h ends are chosen
   by the project, not taken from research. Regular timing predicted lower mortality than sleep

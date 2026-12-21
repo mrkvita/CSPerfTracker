@@ -75,6 +75,7 @@ h2, h3,
 .st-key-card-mood    { --accent: #ff3d9a; }
 .st-key-card-coffee  { --accent: #ffb020; }
 .st-key-card-workout { --accent: #2bff88; }
+.st-key-card-score   { --accent: #b57bff; }
 /* Stats page cards (matches and elo keep the default cyan) */
 .st-key-card-winrate { --accent: #2bff88; }
 .st-key-card-kd      { --accent: #b57bff; }
