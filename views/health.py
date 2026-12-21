@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
-from math import ceil
+from math import ceil, floor
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -158,7 +158,8 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
     coffee = [r.coffee for r in rows if r.coffee is not None]
     workout_min = sum((r.endurance_min or 0) + (r.strength_min or 0) for r in rows)
     avg_sleep = sum(sleeps) / len(sleeps) if sleeps else None
-    avg_mood = round(sum(moods) / len(moods)) if moods else None
+    # (round() would round halves to the even number: 2.5 -> 2 but 3.5 -> 4)
+    avg_mood = floor(sum(moods) / len(moods) + 0.5) if moods else None
     # (key, label, value): the key becomes the CSS class `st-key-card-<key>` that colors the card;
     # sleep and mood add their level (good / ok / bad, 1..5) so the color follows the value
     cards = [
