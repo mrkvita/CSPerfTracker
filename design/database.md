@@ -36,6 +36,7 @@ erDiagram
         real rem_sleep_min "nullable, Suunto"
         real sleep_hr_avg "nullable, Suunto"
         real hrv_avg "nullable, Suunto"
+        real sleep_quality "nullable, 0..1, Suunto"
         real recovery "nullable, 0..1, Suunto"
         integer steps "nullable, Suunto"
         text source "manual | suunto | merged, derived from content"
@@ -76,7 +77,8 @@ erDiagram
   - `matches` are grouped by the date of `played_at` to build the per-day stat. A day can have no
     matches, and a match can exist for a day without a `days` row.
 - **Merge rule.** `days.manual_fields` lists the fields the user entered by hand. A Suunto sync
-  only fills the other fields and never overwrites those. For `workouts`, a day with any
+  replaces the fields it has a value for (also manual ones, which then stop being manual) and leaves
+  the rest alone; coffee, mood and warm-up entered by hand are never replaced. For `workouts`, a day with any
   `manual` row is never touched by a sync; saving manual workouts replaces the whole day.
 - **`user_id`** is on every table and in every query, so the app is ready for several users.
   There is no `users` table yet; it comes with login if the app goes public.

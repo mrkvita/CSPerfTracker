@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
+from core.config import LOCAL_TIMEZONE
 from core.db import Database
-from sources.base import EloSource, MatchSource
+from sources.base import DaySource, EloSource, MatchSource
 
 
 @dataclass(frozen=True)
@@ -36,3 +38,63 @@ def refresh_matches(
             db.elo.add(user_id, now, elo)
         db.sync_state.set_last_sync(user_id, source_name, now)
     return RefreshResult(new_matches=len({m.match_id for m in matches} - known), elo=elo)
+
+
+# Suunto is pulled at most this often (CLAUDE.md: "at most once a day"); a sleep still being
+# written comes back with a later end, and a night can reach Suunto days late (the watch syncs to
+# the phone later), so each sync also re-reads a week before the last one.
+MIN_DAY_SYNC_INTERVAL = timedelta(days=1)
+DAY_SYNC_OVERLAP = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class DaySyncResult:
+    skipped_until: datetime | None  # set when it was too soon: nothing was fetched
+    days: int  # days the source returned (0 if skipped)
+
+
+def sync_days(
+    db: Database,
+    source: DaySource,
+    source_name: str,
+    user_id: str,
+    now: datetime,
+    full: bool = False,
+) -> DaySyncResult:
+    """Fetch daily records and workouts and merge them in: manual values always win.
+
+    Does nothing (and asks the source nothing) if the last sync was less than a day ago. A source
+    that was never synced is read in full, and so is any source when `full` is set (an explicit
+    "sync everything" by the user, which also ignores the one-a-day limit). Nothing is written if a
+    fetch or a write fails, so a failed sync can simply be repeated.
+    """
+    last = db.sync_state.get_last_sync(user_id, source_name)
+    if not full and last is not None and now - last < MIN_DAY_SYNC_INTERVAL:
+        return DaySyncResult(skipped_until=last + MIN_DAY_SYNC_INTERVAL, days=0)
+    since = None if full or last is None else _sync_start(db, user_id, last)
+    days, workouts = source.fetch_days(since)
+    with db.transaction():
+        db.days.merge_synced(user_id, days)
+        for day in sorted({w.day for w in workouts}):
+            db.workouts.merge_synced(user_id, day, [w for w in workouts if w.day == day])
+        db.sync_state.set_last_sync(user_id, source_name, now)
+    return DaySyncResult(skipped_until=None, days=len(days))
+
+
+def _sync_start(db: Database, user_id: str, last: datetime) -> datetime:
+    """Where a sync reads from: a little before the last one, or earlier if a day since the first
+    Suunto day lacks fall asleep or wake-up (e.g. the user cleared it by hand), so it is refilled.
+    """
+    start = last - DAY_SYNC_OVERLAP
+    stored = db.days.list_range(user_id, date(2000, 1, 1), date(2100, 1, 1))
+    first_synced = min((d.day for d in stored if d.source in ("suunto", "merged")), default=None)
+    if first_synced is None:
+        return start
+    gaps = [
+        d.day
+        for d in stored
+        if d.day >= first_synced and (d.bedtime is None or d.wake_time is None)
+    ]
+    if not gaps:
+        return start
+    return min(start, datetime.combine(min(gaps), time.min, tzinfo=ZoneInfo(LOCAL_TIMEZONE)))

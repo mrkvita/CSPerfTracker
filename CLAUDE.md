@@ -34,10 +34,11 @@ Planning doc (more detail, sources): https://claude.ai/artifact/T6k7GjAhHFdqZh8r
   - workouts: **minutes + type**, where type is **endurance** or **strength** for now (more types later)
   - **Coffee, mood and warm-up are manual-only**: Suunto has nothing for them.
   - **Fall asleep time, wake-up time and workouts can all be fetched from Suunto.** The form
-    pre-fills them from Suunto when available and lets me correct or fill them in by hand
-    (manual overrides Suunto; see the merge rule below).
+    pre-fills them from Suunto when available and lets me fill them in by hand where Suunto has
+    nothing (Suunto overrides manual; see the merge rule below).
   - Food and drinks are **dropped** (no longer inputs).
-- Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**.
+- Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**
+  (the sidebar's "Sync everything" re-reads the whole history on purpose and ignores that limit).
 - The manual daily form stays forever as the fallback / for other users if this is ever published.
 - I don't want to download demos by hand. Uploading missing demos to Leetify is my job, not the app's.
 
@@ -80,6 +81,7 @@ class DayRecord:              # one row per calendar day
     rem_sleep_min: float | None       # Suunto only
     sleep_hr_avg: float | None        # Suunto only
     hrv_avg: float | None             # Suunto only
+    sleep_quality: float | None       # Suunto only, 0..1 (Suunto's own score, formula not published)
     recovery: float | None            # Suunto, 0..1
     steps: int | None                 # Suunto
     source: str                       # "manual" | "suunto" | "merged"
@@ -94,9 +96,11 @@ class WorkoutRecord:          # one row per workout (a day can have several)
 
 `DayRecord.endurance_min` / `strength_min` are sums over that day's `WorkoutRecord`s.
 
-Merge rule: per field, a manual value wins over Suunto; Suunto fills gaps. Keep track of which
-fields were manually set so a later Suunto sync never overwrites them. For workouts, a day with
-manually entered workouts replaces that day's Suunto workouts instead of adding to them.
+Merge rule (decided on PR #8, reverses the first plan): per field, a value from Suunto wins over a
+manual one, and manual values stay wherever Suunto has none. A sync that brings a value for a field
+entered by hand replaces it and the field is no longer manual. Coffee, mood and warm-up are
+manual-only (Suunto has nothing for them), so a sync never touches them. For workouts the old rule
+stays until F9 decides it: a day with manually entered workouts replaces that day's Suunto workouts.
 Storage enforces this: `days.manual_fields` records which fields were entered by hand;
 `DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
 only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
@@ -160,6 +164,10 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   - `/v1/sleep/export` → `bedtimeStart`, `bedtimeEnd`, `duration`, `deepSleepDuration`,
     `lightSleepDuration`, `remSleepDuration` (seconds), `hrAvg`, `hrMin`, `isNap`,
     optional `quality`, `avgHrv`, `maxSpo2`. Skip naps; a sleep ending on day D belongs to day D.
+    Checked against a real export (`sources/suunto/mapper.py`): each sleep is repeated many times and can
+    return with the same `bedtimeStart` and a later `bedtimeEnd` (latest end wins); `isNap` can be missing
+    (a night); a day can have a second, shorter unflagged sleep (the longest one per day wins); `quality`
+    is 0..1 with no published formula; `feeling` is always 5 (a default, ignored).
   - `/v1/sleepstages/export` → `{stage: AWAKE|REM|LIGHT|DEEP, duration}`
   - `/v1/recovery/export` → `{balance: 0..1, stressState: int}`
   - `/v1/activity/export` → `{hr, stepCount, energyConsumption (J)}`
@@ -220,8 +228,8 @@ Treat this as a codebase that may go public, even though today it's one user on 
   the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
   the exact Pearson r only in a tooltip).
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
-  warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
-  steps) become extra factors once synced.
+  warm-up minutes, workout minutes (endurance, strength). Suunto sleep quality (0..1) is a factor already (F8);
+  the other Suunto extras (HRV, recovery, deep/REM, steps) become factors once synced.
 - **Lifestyle score** (decided; the full rules and a worked formula are in `README.md`): each factor is
   scaled to 0–1 and combined into one number per day with a fixed weighted average. It is built from the
   inputs only (no performance data), so it is the same for every stat and on every page. It is plotted
@@ -257,7 +265,8 @@ core/config.py           # all env / .env access, Settings dataclass
 core/db/                 # storage: generic Repository[T] + TableSpec (repository.py), one facade per
                          # entity in facades/ (match_/day_/workout_/elo_/sync_state_facade.py),
                          # database.py (wiring), connection.py (the one connection), schema.py
-core/refresh.py          # refresh use case: any MatchSource (+ optional EloSource) -> DB, source-agnostic
+core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (MatchSource + optional EloSource -> DB),
+                         # sync_days (DaySource -> DB via merge_synced, at most once a day)
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
 core/theme.py            # injects assets/style.css (static file; called from app.py)
@@ -266,7 +275,9 @@ sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (pa
                          # source.py (FaceitSource, implements MatchSource + EloSource)
 sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord/WorkoutRecord),
                          # parsing.py (typed clock times), validation.py
-sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manual/ when built
+sources/suunto/          # adapter package: client.py (HTTP, login, cached session key), totp.py, mapper.py
+                         # (sleep export -> DayRecords), source.py (SuuntoSource, implements DaySource)
+sources/leetify.py       # becomes a package like faceit/ and manual/ when built
                          # (every source gets its own folder)
 analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
 analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
@@ -294,8 +305,8 @@ tests/
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
   first, paged; page controls under it), the Save button and fading messages under that.
   Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
-  min). Suunto pre-fills what it can. Date stays first; all read-only columns (Sleep (h), and from F7 on
-  "Day score") sit at the far right.
+  min). Suunto pre-fills what it can. Date stays first; all read-only columns (Sleep (h), "Sleep quality (%)" (Suunto only,
+  empty for days without it) and "Day score") sit at the far right.
   - Times are typed as 24-hour text (`8:30`, `830`, `23:15`, `8h30`; see `sources/manual/parsing.py`).
     The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
     (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.
@@ -305,8 +316,8 @@ tests/
   - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
-  - The table is inside a form: Save writes only the fields that changed (those become manual,
-    protected from syncs). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
+  - The table is inside a form: Save writes only the fields that changed (those become manual; a
+    later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
     a clock time skipped by the spring DST change) saves nothing and lists the problems. Changing one
     workout total validates both (saving replaces the day's workouts). Changing page or page size discards unsaved edits.
   - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
@@ -316,7 +327,9 @@ tests/
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - No settings page for now.
 
-`.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`.
+`.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_ENABLED` (false by default; the sidebar
+"Sync Suunto" button only exists when true), `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`, `SUUNTO_TOTP_PART1`,
+`SUUNTO_TOTP_PART2`, `SUUNTO_TOTP_XOR_KEY` (the wrapper's constants, kept out of git).
 `requirements.txt`: streamlit, pandas, plotly, statsmodels, requests, python-dotenv.
 
 ## Development process (Scrum-like)

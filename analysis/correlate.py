@@ -119,6 +119,7 @@ FACTORS: tuple[Factor, ...] = (
     Factor("Warm-up (min)", "more warm-up", lambda d: d.warmup_min),
     Factor("Endurance (min)", "more endurance training", lambda d: d.endurance_min),
     Factor("Strength (min)", "more strength training", lambda d: d.strength_min),
+    Factor("Sleep quality (Suunto, 0-1)", "better sleep quality", lambda d: d.sleep_quality),
 )
 
 

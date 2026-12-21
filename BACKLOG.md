@@ -25,8 +25,8 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
   `analysis/`, "Lifestyle score" entry in the health-metric dropdown, read-only "Day score" column in the
   Health table (read-only columns moved to the far right), tests for each scaling rule.
   Done when: the score graphs against every stat and the Health table shows it per day.
-- [ ] **F8 Suunto sleep**: login, TOTP with unit test, cached sleep data, merge rule.
-  Done when: Health form pre-fills sleep, manual overrides it.
+- [x] **F8 Suunto sleep**: login, TOTP with unit test, cached sleep data, merge rule.
+  Done when: Health form pre-fills sleep; Suunto's values override manual ones (decided on PR #8).
 - [ ] **F9 Suunto workouts**: activity mapping, merge rule, extra factors (HRV, recovery, ...).
   Done when: workouts pre-filled, manual replaces them.
 - [ ] **F10 Leetify**: FACEIT/Leetify switch with FACEIT fallback.

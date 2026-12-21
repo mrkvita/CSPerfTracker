@@ -74,8 +74,37 @@ Configuration is read from environment variables / `.env` only. Never commit `.e
 |---|---|
 | `FACEIT_API_KEY`, `FACEIT_NICKNAME` | FACEIT Data API access and the player to track |
 | `LEETIFY_API_KEY`, `STEAM64_ID` | Leetify (optional, later) |
-| `SUUNTO_EMAIL`, `SUUNTO_PASSWORD` | Suunto import (optional, own account only) |
+| `SUUNTO_ENABLED`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`, `SUUNTO_TOTP_*` | Suunto sync (experimental, off by default, see below) |
 | `DB_PATH`, `USER_ID` | Optional: SQLite file (default `data/csperftracker.sqlite`) and user id (default `local`) |
+
+## Experimental features
+
+### Suunto sleep sync
+
+Fills fall asleep time, wake-up time and sleep extras (deep and REM minutes, average heart rate,
+HRV, Suunto's sleep quality) from your Suunto watch data, so you don't type them in.
+
+**Experimental, for personal use only.** It talks to the private backend the Suunto app uses, not an
+official API. It can break whenever Suunto changes something, it may be against Suunto's terms, and it
+only works with your own account. It is off by default and is not meant to be offered to other users.
+If Suunto ever grants official API access, this adapter is the one part to swap out.
+
+To turn it on, set in `.env`:
+
+- `SUUNTO_ENABLED=true`
+- `SUUNTO_EMAIL` and `SUUNTO_PASSWORD`: your own Suunto login. They are only sent to Suunto at login.
+- `SUUNTO_TOTP_PART1`, `SUUNTO_TOTP_PART2`, `SUUNTO_TOTP_XOR_KEY`: the three constants from
+  `src/otp/index.ts` in [Marius-Ar/suunto-api-wrapper](https://github.com/Marius-Ar/suunto-api-wrapper),
+  which this adapter is ported from. They are not stored in this repository.
+
+Then press **Sync Suunto** in the sidebar. The first sync reads your whole history; after that it
+runs at most once a day and re-reads the last 7 days each time (a night can reach Suunto days after
+it happened, and a sleep can still grow), plus any day since your first Suunto day that is missing
+fall asleep or wake-up, so a day you cleared is refilled. **Sync everything** re-reads the whole
+history; it ignores the once-a-day limit, so use it sparingly. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
+has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
+without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
+Workouts are not synced yet.
 
 ## Development
 

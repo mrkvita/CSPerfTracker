@@ -103,7 +103,9 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
     path = tmp_path / "test.sqlite"
     conn = sqlite3.connect(path)  # a v3 database: the matches table without rounds_won
     conn.executescript(
-        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "")
+        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "").replace(
+            "sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", ""
+        )
         + "PRAGMA user_version = 3;"
     )
     conn.execute(
@@ -125,6 +127,39 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
         assert migrated.sync_state.get_last_sync(USER, "suunto") is not None
         migrated.matches.upsert_many(USER, [make_match(rounds_won=13)])
     assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_v4_database_gets_the_sleep_quality_column(tmp_path: Path) -> None:
+    path = tmp_path / "v4.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "ALTER TABLE days DROP COLUMN sleep_quality;"
+        " INSERT INTO days (user_id, day, source) VALUES ('local', '2026-12-01', 'suunto');"
+        " PRAGMA user_version = 4;"
+    )
+    conn.close()
+    assert "sleep_quality" not in _columns(path, "days")
+    with Database(path) as migrated:
+        assert migrated.days.get(USER, date(2026, 12, 1)) == DayRecord(
+            day=date(2026, 12, 1), source="suunto"
+        )
+        migrated.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=0.62, hrv_avg=60.0)])
+        stored = migrated.days.get(USER, DAY)
+        assert stored is not None and stored.sleep_quality == 0.62
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_sleep_quality_out_of_range_is_refused(db: Database) -> None:
+    with pytest.raises(sqlite3.IntegrityError):
+        db.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=1.5)])
+
+
+def test_sync_keeps_sleep_quality_when_a_later_sync_has_none(db: Database) -> None:
+    db.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=0.5)])
+    db.days.merge_synced(USER, [DayRecord(day=DAY, hrv_avg=55.0)])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None and (stored.sleep_quality, stored.hrv_avg) == (0.5, 55.0)
 
 
 def test_missing_migration_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,7 +303,7 @@ def test_manual_values_round_trip(db: Database) -> None:
     assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min"}
 
 
-def test_sync_never_overwrites_manual_fields(db: Database) -> None:
+def test_sync_replaces_manual_times_but_never_manual_only_fields(db: Database) -> None:
     manual_bedtime = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
     db.days.save_manual(
         USER,
@@ -289,13 +324,15 @@ def test_sync_never_overwrites_manual_fields(db: Database) -> None:
     )
     stored = db.days.get(USER, DAY)
     assert stored is not None
-    assert (stored.mood, stored.coffee, stored.bedtime) == (4, True, manual_bedtime)
-    assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)  # gap filled
+    assert (stored.mood, stored.coffee) == (4, True)  # manual-only: Suunto has nothing for them
+    assert stored.bedtime == datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE)  # Suunto wins
+    assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
     assert stored.hrv_avg == 55.0
-    assert stored.source == "merged"
+    assert stored.source == "merged"  # mood and coffee are still manual
+    assert db.days.manual_fields(USER, DAY) == {"mood", "coffee"}  # bedtime now comes from Suunto
 
 
-def test_sleep_hours_follows_manual_times_not_the_sync(db: Database) -> None:
+def test_sleep_hours_follows_the_synced_times_over_manual_ones(db: Database) -> None:
     bed = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
     wake = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
     db.days.save_manual(
@@ -313,7 +350,7 @@ def test_sleep_hours_follows_manual_times_not_the_sync(db: Database) -> None:
             )
         ],
     )
-    assert _sleep_hours(db) == 9.0  # unchanged: the manual times protect it
+    assert _sleep_hours(db) == 7.5  # 23:30 -> 07:00 from the sync, never its own `sleep_hours`
 
 
 def test_sleep_hours_mixes_manual_and_synced_times(db: Database) -> None:
@@ -328,13 +365,12 @@ def test_sleep_hours_mixes_manual_and_synced_times(db: Database) -> None:
         [
             DayRecord(
                 day=DAY,
-                bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
                 wake_time=datetime(2026, 12, 1, 6, 0, tzinfo=PRAGUE),
                 sleep_hours=6.5,
             )
         ],
     )
-    assert _sleep_hours(db) == 8.0  # manual bedtime 22:00 -> synced wake 06:00
+    assert _sleep_hours(db) == 8.0  # manual bedtime 22:00 kept (Suunto sent none) -> wake 06:00
 
 
 def test_sleep_hours_is_recomputed_when_a_time_is_cleared(db: Database) -> None:
@@ -721,6 +757,7 @@ def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -
         DROP INDEX idx_workouts_user_day;
         DROP TABLE workouts;
         ALTER TABLE matches DROP COLUMN rounds_won;
+        ALTER TABLE days DROP COLUMN sleep_quality;
         CREATE TABLE workouts (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, day TEXT NOT NULL,
             type TEXT NOT NULL, minutes INTEGER NOT NULL CHECK (minutes > 0),

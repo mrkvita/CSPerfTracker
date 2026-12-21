@@ -71,6 +71,7 @@ def test_every_manual_factor_reads_its_day_field() -> None:
         warmup_min=20,
         endurance_min=45,
         strength_min=0,
+        sleep_quality=0.62,
     )
     values = {f.label: f.value(record) for f in FACTORS}
     assert values == {
@@ -82,6 +83,7 @@ def test_every_manual_factor_reads_its_day_field() -> None:
         "Warm-up (min)": 20,
         "Endurance (min)": 45,
         "Strength (min)": 0,
+        "Sleep quality (Suunto, 0-1)": 0.62,
     }
 
 

@@ -16,7 +16,7 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
 _ELO_SNAPSHOTS = """
@@ -61,10 +61,15 @@ ALTER TABLE matches ADD COLUMN rounds_won INTEGER CHECK (rounds_won >= 0);
 DELETE FROM sync_state WHERE source = 'faceit';
 """
 
+_SLEEP_QUALITY = """
+ALTER TABLE days ADD COLUMN sleep_quality REAL CHECK (sleep_quality BETWEEN 0 AND 1);
+"""
+
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
     2: _WORKOUTS_ALLOW_ZERO,  # v3: 0-minute manual workouts for F3
     3: _MATCH_SCORE,  # v4: match score for F6
+    4: _SLEEP_QUALITY,  # v5: Suunto sleep quality for F8
 }
 
 _SCHEMA = (
@@ -102,6 +107,7 @@ CREATE TABLE IF NOT EXISTS days (
     rem_sleep_min  REAL,
     sleep_hr_avg   REAL,
     hrv_avg        REAL,
+    sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),
     recovery       REAL CHECK (recovery BETWEEN 0 AND 1),
     steps          INTEGER CHECK (steps >= 0),
     source         TEXT NOT NULL,

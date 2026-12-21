@@ -45,6 +45,7 @@ class DayRecord:
     rem_sleep_min: float | None = None
     sleep_hr_avg: float | None = None
     hrv_avg: float | None = None
+    sleep_quality: float | None = None  # Suunto only, 0..1 (formula not published)
     recovery: float | None = None  # 0..1
     steps: int | None = None
     source: str = "manual"  # "manual" | "suunto" | "merged"

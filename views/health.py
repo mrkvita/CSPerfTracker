@@ -90,9 +90,12 @@ def _clock_text(value: time | None) -> str | None:
 
 
 def _to_frame(
-    rows: list[DayRow], hours: list[float | None], scores: list[float | None]
+    rows: list[DayRow],
+    hours: list[float | None],
+    qualities: list[float | None],
+    scores: list[float | None],
 ) -> pd.DataFrame:
-    """The table; the read-only columns (Sleep (h), Day score) sit at the far right."""
+    """The table; its read-only columns (Sleep (h), quality, Day score) are at the far right."""
     return pd.DataFrame(
         {
             "Day": [r.day for r in rows],
@@ -104,6 +107,9 @@ def _to_frame(
             "Mood": [_mood_label(r.mood) for r in rows],
             "Warm-up (min)": pd.array([r.warmup_min for r in rows], dtype="Int64"),
             "Sleep (h)": pd.array(hours, dtype="Float64"),
+            "Sleep quality (%)": pd.array(
+                [None if q is None else q * 100 for q in qualities], dtype="Float64"
+            ),
             "Day score": pd.array(scores, dtype="Float64"),
         }
     )
@@ -256,6 +262,7 @@ stored_days = db.days.list_range(user_id, date.min, today)  # read once, used th
 first_day = _first_day(today, stored_days)
 all_rows = build_rows(stored_days, first_day, today)
 stored_sleep = {d.day: d.sleep_hours for d in stored_days}
+stored_quality = {d.day: d.sleep_quality for d in stored_days}
 day_scores = lifestyle_scores(stored_days)
 _show_summary(all_rows, stored_sleep, day_scores)
 
@@ -294,6 +301,7 @@ with st.container(border=True, key="daily-log"):
     shown = _to_frame(
         original,
         [stored_sleep.get(r.day) for r in original],
+        [stored_quality.get(r.day) for r in original],
         [day_scores.get(r.day) for r in original],
     )
     stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
@@ -308,7 +316,7 @@ with st.container(border=True, key="daily-log"):
             width="stretch",
             height=table_height,
             row_height=ROW_HEIGHT,
-            disabled=["Day", "Sleep (h)", "Day score"],
+            disabled=["Day", "Sleep (h)", "Sleep quality (%)", "Day score"],
             column_config={
                 "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
                 "Fall asleep": st.column_config.TextColumn(
@@ -321,6 +329,11 @@ with st.container(border=True, key="daily-log"):
                     "Sleep (h)",
                     format="%.1f",
                     help="Calculated from fall asleep and wake up, after saving.",
+                ),
+                "Sleep quality (%)": st.column_config.NumberColumn(
+                    "Sleep quality (%)",
+                    format="%.0f",
+                    help="From Suunto only (how well you regenerated); empty for days without it.",
                 ),
                 "Day score": st.column_config.NumberColumn(
                     "Day score",
