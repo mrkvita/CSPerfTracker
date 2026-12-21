@@ -2,7 +2,7 @@
 
 Working method: Scrum-like. Product owner = Vit, Claude proposes and implements.
 One feature branch per feature, merged to `main` via PR. Per feature: implement, open the PR,
-run `/code-review` on the open PR (it posts the findings), Vit picks which findings to fix. Each selected finding is fixed in its own commit. The PR
+run `/code-review` on the open PR (it posts the findings), Vit picks which findings to fix. The PR
 also ticks the feature's checkbox, in any commit (it doesn't have to be the last). Planning changes (reordering, new items, sprint goals) are small direct
 commits to `main`.
 
