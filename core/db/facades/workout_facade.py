@@ -20,7 +20,7 @@ MANUAL = "manual"
 
 
 def _to_row(w: WorkoutRecord) -> tuple[object, ...]:
-    return (w.day.isoformat(), w.type, w.minutes, w.source)
+    return (w.day.isoformat(), w.type, w.minutes, w.source, w.activity)
 
 
 def _from_row(row: sqlite3.Row) -> WorkoutRecord:
@@ -29,13 +29,14 @@ def _from_row(row: sqlite3.Row) -> WorkoutRecord:
         type=row["type"],
         minutes=row["minutes"],
         source=row["source"],
+        activity=row["activity"],
     )
 
 
 # No natural key: a day can have several workouts, so rows are inserted, never upserted.
 WORKOUT_SPEC = TableSpec[WorkoutRecord](
     table="workouts",
-    columns=("day", "type", "minutes", "source"),
+    columns=("day", "type", "minutes", "source", "activity"),
     order_by=("day", "id"),
     range_column="day",
     to_row=_to_row,

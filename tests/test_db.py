@@ -103,9 +103,9 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
     path = tmp_path / "test.sqlite"
     conn = sqlite3.connect(path)  # a v3 database: the matches table without rounds_won
     conn.executescript(
-        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "").replace(
-            "sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", ""
-        )
+        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "")
+        .replace("sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", "")
+        .replace("ALTER TABLE workouts ADD COLUMN activity TEXT;", "")
         + "PRAGMA user_version = 3;"
     )
     conn.execute(
@@ -134,7 +134,7 @@ def test_v4_database_gets_the_sleep_quality_column(tmp_path: Path) -> None:
     Database(path).close()
     conn = sqlite3.connect(path)
     conn.executescript(
-        "ALTER TABLE days DROP COLUMN sleep_quality;"
+        "ALTER TABLE days DROP COLUMN sleep_quality; ALTER TABLE workouts DROP COLUMN activity;"
         " INSERT INTO days (user_id, day, source) VALUES ('local', '2026-12-01', 'suunto');"
         " PRAGMA user_version = 4;"
     )
@@ -157,6 +157,7 @@ def test_v5_database_loses_the_wrong_heart_rates_and_forgets_the_suunto_sync(
     Database(path).close()
     conn = sqlite3.connect(path)
     conn.executescript(  # what F8 stored: beats per second, and 0.0 HRV for "not measured"
+        "ALTER TABLE workouts DROP COLUMN activity;"
         "INSERT INTO days (user_id, day, source, sleep_hr_avg, hrv_avg, sleep_quality) VALUES"
         " ('local', '2026-12-01', 'suunto', 1.1, 0.0, 0.5),"
         " ('local', '2026-12-02', 'suunto', 1.0, 61.0, 0.6);"
@@ -172,6 +173,31 @@ def test_v5_database_loses_the_wrong_heart_rates_and_forgets_the_suunto_sync(
         assert (first.sleep_hr_avg, first.hrv_avg, first.sleep_quality) == (None, None, 0.5)
         assert (second.sleep_hr_avg, second.hrv_avg) == (None, 61.0)  # a real HRV stays
         assert migrated.sync_state.get_last_sync(USER, "suunto") is None  # re-read in full
+        assert migrated.sync_state.get_last_sync(USER, "faceit") is not None
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_v6_database_gets_the_workout_activity_column_and_forgets_the_suunto_sync(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "v6.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "ALTER TABLE workouts DROP COLUMN activity;"
+        " INSERT INTO workouts (user_id, day, type, minutes, source)"
+        " VALUES ('local', '2026-12-01', 'endurance', 40, 'suunto');"
+        " INSERT INTO sync_state VALUES ('local', 'suunto', '2026-12-02T10:00:00Z'),"
+        " ('local', 'faceit', '2026-12-02T10:00:00Z');"
+        " PRAGMA user_version = 6;"
+    )
+    conn.close()
+    assert "activity" not in _columns(path, "workouts")
+    with Database(path) as migrated:
+        day = date(2026, 12, 1)
+        (old,) = migrated.workouts.list_range(USER, day, day)
+        assert (old.minutes, old.activity) == (40, None)  # kept, until the re-read replaces it
+        assert migrated.sync_state.get_last_sync(USER, "suunto") is None
         assert migrated.sync_state.get_last_sync(USER, "faceit") is not None
     assert _user_version(path) == schema.SCHEMA_VERSION
 
@@ -733,6 +759,28 @@ def test_workouts_must_match_day_and_path(db: Database) -> None:
         db.workouts.merge_synced(USER, DAY, [_manual(DAY, "endurance", 10)])
     with pytest.raises(ValueError, match="be manual"):
         db.workouts.save_manual(USER, DAY, [_suunto(DAY, "endurance", 10)])
+
+
+def test_a_workouts_activity_is_stored_and_returned(db: Database) -> None:
+    run = WorkoutRecord(DAY, "endurance", 40, "suunto", "RUNNING")
+    db.workouts.merge_synced(USER, DAY, [run])
+    assert db.workouts.list_range(USER, DAY, DAY) == [run]
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 20)])
+    assert db.workouts.list_range(USER, DAY, DAY)[0].activity is None
+
+
+def test_update_where_changes_only_matching_rows_of_the_user(db: Database) -> None:
+    repo = db.workouts._repo  # the generic repository behind the facade
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "other", 30, "suunto", "OTHER_1")])
+    db.workouts.merge_synced("bob", DAY, [WorkoutRecord(DAY, "other", 30, "suunto", "OTHER_1")])
+    assert repo.update_where(USER, "type", "strength", "activity", "OTHER_1") == 1
+    assert (
+        repo.update_where(USER, "type", "strength", "activity", "OTHER_1") == 0
+    )  # nothing differs
+    assert db.workouts.list_range(USER, DAY, DAY)[0].type == "strength"
+    assert db.workouts.list_range("bob", DAY, DAY)[0].type == "other"
+    with pytest.raises(ValueError, match="Unknown column"):
+        repo.update_where(USER, "type; DROP TABLE days", "x", "activity", "y")
 
 
 def test_table_spec_rejects_unsafe_identifiers() -> None:

@@ -56,6 +56,7 @@ class WorkoutRecord:
     """One row per workout (a day can have several)."""
 
     day: date
-    type: str  # "endurance" | "strength" (extend later)
+    type: str  # "endurance" | "strength" count; "other" is stored but not counted (extend later)
     minutes: int
     source: str  # "manual" | "suunto"
+    activity: str | None = None  # the source's own activity name ("RUNNING"); None for manual

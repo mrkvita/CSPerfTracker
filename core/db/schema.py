@@ -16,7 +16,7 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
 _ELO_SNAPSHOTS = """
@@ -75,12 +75,25 @@ UPDATE days SET hrv_avg = NULL WHERE hrv_avg <= 0;
 DELETE FROM sync_state WHERE source = 'suunto';
 """
 
+# v7 (F9): every synced workout is stored with Suunto's own activity name (RUNNING, OTHER_1, ...),
+# so which activities count as endurance or strength can change without reading Suunto again.
+# Older synced workouts have none; the Suunto sync time is forgotten again so the next sync reads
+# the whole history and stores all of them, including those that were left out before.
+_WORKOUT_ACTIVITY = """
+ALTER TABLE workouts ADD COLUMN activity TEXT;
+"""
+_WORKOUT_ACTIVITY_REREAD = """
+ALTER TABLE workouts ADD COLUMN activity TEXT;
+DELETE FROM sync_state WHERE source = 'suunto';
+"""
+
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
     2: _WORKOUTS_ALLOW_ZERO,  # v3: 0-minute manual workouts for F3
     3: _MATCH_SCORE,  # v4: match score for F6
     4: _SLEEP_QUALITY,  # v5: Suunto sleep quality for F8
     5: _SUUNTO_UNITS,  # v6: bpm and HRV fixes, full Suunto re-read for F9
+    6: _WORKOUT_ACTIVITY_REREAD,  # v7: the Suunto activity of each workout, another full re-read
 }
 
 _SCHEMA = (
@@ -135,6 +148,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
 """
     + _ELO_SNAPSHOTS
     + _WORKOUTS
+    + _WORKOUT_ACTIVITY
 )
 
 

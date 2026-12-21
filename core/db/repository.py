@@ -118,6 +118,22 @@ class Repository(Generic[T]):  # noqa: UP046
             rows = conn.execute(sql, params).fetchall()
         return [self._spec.from_row(row) for row in rows]
 
+    def update_where(
+        self, user_id: str, column: str, value: object, where_column: str, where_value: object
+    ) -> int:
+        """Set `column` to `value` on the user's rows where `where_column` equals `where_value`
+        and `column` differs; returns how many rows changed.
+        """
+        for name in (column, where_column):
+            if name not in self._spec.columns:
+                raise ValueError(f"Unknown column: {name!r}")
+        sql = (  # identifiers come from the validated TableSpec, values are parameters
+            f"UPDATE {self._spec.table} SET {column} = ? "  # noqa: S608
+            f"WHERE user_id = ? AND {where_column} = ? AND {column} IS NOT ?"
+        )
+        with self._connector.transaction() as conn:
+            return conn.execute(sql, (value, user_id, where_value, value)).rowcount
+
     def delete_where(self, user_id: str, column: str, value: object) -> int:
         """Delete the user's rows where `column` equals `value`; returns how many."""
         if column not in self._spec.columns:
