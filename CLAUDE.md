@@ -89,12 +89,14 @@ class DayRecord:              # one row per calendar day
 @dataclass
 class WorkoutRecord:          # one row per workout (a day can have several)
     day: date
-    type: str                 # "endurance" | "strength" (extend later)
+    type: str                 # "endurance" | "strength" count; "other" is stored but not counted (extend later)
     minutes: int
     source: str               # "manual" | "suunto"
+    activity: str | None = None  # Suunto's own activity name ("RUNNING", "OTHER_1"); None for manual
 ```
 
-`DayRecord.endurance_min` / `strength_min` are sums over that day's `WorkoutRecord`s.
+`DayRecord.endurance_min` / `strength_min` are sums over that day's `WorkoutRecord`s of that type
+(`other` ones are stored but left out).
 
 Merge rule (decided on PR #8, reverses the first plan): per field, a value from Suunto wins over a
 manual one, and manual values stay wherever Suunto has none. A sync that brings a value for a field
@@ -185,9 +187,13 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   one place that decides which count: walking, running, cycling, hiking, swimming, trekking, rowing,
   skiing, ... → `endurance`; gym, outdoor gym, Indoor (Suunto's generic indoor mode, my strength
   sessions), CrossFit, kettlebell, calisthenics → `strength`.
-  **Everything else is skipped, never guessed**: the sync message says how many of which activity were
-  not counted (Other 1-6, ball games, yoga, ...). Workouts under a minute are skipped too. There is
-  no upper limit on the length (decided in F9): a recording left running still counts, and fixing it is my job.
+  **Nothing is dropped on the way in** (decided in F9): every workout is stored, whatever its activity
+  or length, with Suunto's activity name in `workouts.activity` (schema v7). Activities not listed are
+  stored as type `other`: not counted, not shown, never guessed; the sync message says how many of which
+  (Other 1-6, ball games, yoga, ...). A recording left running still counts: fixing it is my job.
+  What counts is decided at read time: `DayFacade` totals only `endurance` / `strength`, and
+  `WorkoutFacade.reclassify` re-derives every synced workout's type from its activity on each app run,
+  so editing the list in `activities.py` needs no new sync.
 - Fall asleep / wake-up time come from `bedtimeStart` / `bedtimeEnd` of `/v1/sleep/export` (above).
 
 ---

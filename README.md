@@ -105,11 +105,12 @@ history; it ignores the once-a-day limit, so use it sparingly. **Suunto's values
 has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
 without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
 Workouts come with the sync too: running, cycling, hiking, walking, swimming and similar count as
-endurance, gym and the generic Indoor mode as strength (the list is in `sources/suunto/activities.py`). Other activities
-are not counted and the sync tells you which. A day's synced workouts of a type replace the ones you typed
+endurance, gym and the generic Indoor mode as strength (the list is in `sources/suunto/activities.py`). Every other
+activity is saved too but not counted, and the sync tells you which; to count one, add it to the list
+and restart the app (no new sync needed). A day's synced workouts of a type replace the ones you typed
 for that type; the other type keeps yours. Steps, deep/REM sleep, sleep heart rate and HRV are stored too
 and can be graphed on the Stats page (they are not in the Health table or the score). The first sync after
-this update re-reads the whole history once.
+this update re-reads the whole history once, so nothing is left out.
 
 ## Development
 
