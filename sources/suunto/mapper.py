@@ -134,7 +134,8 @@ def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
 
     Activities that don't count as endurance or strength (see `activities.py`) are skipped and
     counted by name, as are workouts shorter than a minute or longer than the manual limit (a
-    recording left running; hikes and treks are exempt from the limit). Malformed entries are dropped without a trace, as in the sleep export.
+    recording left running; hikes and treks are exempt from the limit). Malformed entries are
+    dropped without a trace, as in the sleep export.
     """
     result = WorkoutParse()
     seen: set[str] = set()
