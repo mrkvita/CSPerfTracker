@@ -9,7 +9,7 @@ So there are two write paths: `save_manual` (the form) and `merge_synced` (Suunt
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date
 
 from core.db.repository import Repository, TableSpec
@@ -17,6 +17,11 @@ from core.db.timestamps import date_bounds
 from core.models import WorkoutRecord
 
 MANUAL = "manual"
+# Only these types count (in the day totals, the graphs, the score). Anything else a source reports
+# is still stored, as "other", and starts to count the moment its activity is classified as one of
+# these (`reclassify`): no new sync needed.
+COUNTED_TYPES: tuple[str, ...] = ("endurance", "strength")
+OTHER = "other"
 
 
 def _to_row(w: WorkoutRecord) -> tuple[object, ...]:
@@ -84,3 +89,16 @@ class WorkoutFacade:
             kept = [w for w in existing if w.source == MANUAL and w.type not in synced_types]
             self._repo.delete_where(user_id, "day", day.isoformat())
             self._repo.insert_many(user_id, [*kept, *items])
+
+    def reclassify(self, user_id: str, classify: Callable[[str], str]) -> int:
+        """Set the type of every synced workout from its activity name; returns how many changed.
+
+        `classify` maps an activity name ("RUNNING") to "endurance", "strength" or "other".
+        Manual workouts have no activity and are never touched.
+        """
+        with self._repo.transaction():
+            activities = {w.activity for w in self._repo.select(user_id) if w.activity}
+            return sum(
+                self._repo.update_where(user_id, "type", classify(name), "activity", name)
+                for name in sorted(activities)
+            )

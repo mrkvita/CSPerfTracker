@@ -769,18 +769,48 @@ def test_a_workouts_activity_is_stored_and_returned(db: Database) -> None:
     assert db.workouts.list_range(USER, DAY, DAY)[0].activity is None
 
 
-def test_update_where_changes_only_matching_rows_of_the_user(db: Database) -> None:
-    repo = db.workouts._repo  # the generic repository behind the facade
-    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "other", 30, "suunto", "OTHER_1")])
-    db.workouts.merge_synced("bob", DAY, [WorkoutRecord(DAY, "other", 30, "suunto", "OTHER_1")])
-    assert repo.update_where(USER, "type", "strength", "activity", "OTHER_1") == 1
-    assert (
-        repo.update_where(USER, "type", "strength", "activity", "OTHER_1") == 0
-    )  # nothing differs
-    assert db.workouts.list_range(USER, DAY, DAY)[0].type == "strength"
-    assert db.workouts.list_range("bob", DAY, DAY)[0].type == "other"
-    with pytest.raises(ValueError, match="Unknown column"):
-        repo.update_where(USER, "type; DROP TABLE days", "x", "activity", "y")
+def _activity(day: date, type_: str, activity: str, minutes: int = 30) -> WorkoutRecord:
+    return WorkoutRecord(day, type_, minutes, "suunto", activity)
+
+
+def test_workouts_that_do_not_count_are_stored_but_not_totalled(db: Database) -> None:
+    db.workouts.merge_synced(
+        USER, DAY, [_activity(DAY, "endurance", "RUNNING", 40), _activity(DAY, "other", "OTHER_1")]
+    )
+    assert len(db.workouts.list_range(USER, DAY, DAY)) == 2  # both are stored
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (40, 0)
+
+
+def test_a_day_with_only_uncounted_workouts_does_not_appear(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "BALLGAMES")])
+    assert db.days.get(USER, DAY) is None
+    assert db.days.list_range(USER, DAY, DAY) == []
+
+
+def test_reclassify_makes_stored_workouts_count_without_a_sync(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "INDOOR", 53)])
+    db.workouts.save_manual("bob", DAY, [_manual(DAY, "strength", 10)])
+    changed = db.workouts.reclassify(USER, lambda name: "strength" if name == "INDOOR" else "other")
+    assert changed == 1
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (0, 53)
+    assert db.workouts.reclassify(USER, lambda name: "strength") == 0  # already so
+
+
+def test_reclassify_can_stop_counting_an_activity_and_skips_manual_and_other_users(
+    db: Database,
+) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "endurance", "WALKING", 30)])
+    db.workouts.merge_synced("bob", DAY, [_activity(DAY, "endurance", "WALKING", 30)])
+    db.workouts.save_manual(USER, date(2026, 12, 2), [_manual(date(2026, 12, 2), "endurance", 20)])
+    assert db.workouts.reclassify(USER, lambda name: "other") == 1
+    assert db.days.get(USER, DAY) is None
+    assert db.days.get("bob", DAY) is not None
+    other = db.days.get(USER, date(2026, 12, 2))
+    assert other is not None and other.endurance_min == 20
 
 
 def test_table_spec_rejects_unsafe_identifiers() -> None:
