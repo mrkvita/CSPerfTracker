@@ -74,3 +74,26 @@ def test_pearson_negative_and_ignores_missing_pairs() -> None:
 )
 def test_pearson_undefined(x: list[float], y: list[float]) -> None:
     assert pearson(pd.Series(x, dtype=float), pd.Series(y, dtype=float)) is None
+
+
+@pytest.mark.parametrize(
+    ("r", "word"),
+    [(0.05, "None"), (-0.2, "Weak"), (0.4, "Moderate"), (-0.6, "Strong"), (0.97, "Very strong")],
+)
+def test_strength_words_ignore_sign(r: float, word: str) -> None:
+    assert Correlation(r=r, n=20).strength == word
+
+
+def test_sentence_reads_direction() -> None:
+    assert Correlation(0.5, 20).sentence("sleep", "ADR") == (
+        "On days with more sleep, your ADR tends to be higher."
+    )
+    assert "lower" in Correlation(-0.5, 20).sentence("sleep", "ADR")
+    assert Correlation(0.02, 20).sentence("sleep", "ADR") == (
+        "No clear link between sleep and your ADR."
+    )
+
+
+def test_reliable_needs_enough_days() -> None:
+    assert not Correlation(0.5, 13).reliable
+    assert Correlation(0.5, 14).reliable

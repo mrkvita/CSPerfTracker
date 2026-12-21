@@ -207,7 +207,7 @@ Treat this as a codebase that may go public, even though today it's one user on 
   Days without matches stay in the log but are left out of the graphs.
 - **Stat dropdown**: ADR, K/D, K/R, HS%, win rate, Elo change, Leetify rating (when that source is on).
 - **Per factor**: line chart over time (health metric and daily stat) by default, with a switch to a
-  scatter (factor on x, daily stat on y) + OLS trendline + Pearson r and n (number of days) shown next to it.
+  scatter (factor on x, daily stat on y) + OLS trendline + the link in plain words next to it (strength, direction, number of days, a warning when there are too few days; the exact Pearson r only in a tooltip).
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
   warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
   steps) become extra factors once synced.

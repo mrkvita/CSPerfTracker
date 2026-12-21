@@ -10,12 +10,38 @@ import pandas as pd
 from core.models import DayRecord, MatchRecord
 
 MIN_POINTS_FOR_TREND = 3  # fewer days can't say anything about a trend
+RELIABLE_DAYS = 14  # below this, a link is mostly chance
+# Upper bounds of |r| and the word for them (the usual rule-of-thumb bands).
+_STRENGTH_BANDS = ((0.1, "None"), (0.3, "Weak"), (0.5, "Moderate"), (0.7, "Strong"))
 
 
 @dataclass(frozen=True)
 class Correlation:
     r: float  # Pearson, -1..1
     n: int  # number of days it is based on
+
+    @property
+    def strength(self) -> str:
+        """How strong the link is: None, Weak, Moderate, Strong or Very strong (from |r|)."""
+        for upper, word in _STRENGTH_BANDS:
+            if abs(self.r) < upper:
+                return word
+        return "Very strong"
+
+    @property
+    def reliable(self) -> bool:
+        """Whether there are enough days for the result to mean something."""
+        return self.n >= RELIABLE_DAYS
+
+    def sentence(self, factor: str, stat: str) -> str:
+        """Plain-language reading, e.g. "On days with more sleep, your ADR tends to be higher."
+
+        `factor` / `stat` are the lowercase names to show (e.g. "sleep", "ADR").
+        """
+        if self.strength == "None":
+            return f"No clear link between {factor} and your {stat}."
+        direction = "higher" if self.r > 0 else "lower"
+        return f"On days with more {factor}, your {stat} tends to be {direction}."
 
 
 def daily_adr(matches: list[MatchRecord]) -> dict[date, float]:
