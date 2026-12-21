@@ -154,8 +154,8 @@ def test_a_skipped_time_is_not_a_problem_if_the_sleep_is_not_edited() -> None:
     assert validate(row, frozenset({"mood"})) == []
 
 
-def test_changing_one_workout_total_checks_both() -> None:
-    row = DayRow(DAY, endurance_min=-5, strength_min=30)
+def test_only_the_changed_workout_total_is_checked() -> None:
+    row = DayRow(DAY, endurance_min=-5, strength_min=-2)
     errors = validate(row, frozenset({"strength_min"}))
     assert len(errors) == 1
-    assert "Endurance minutes" in errors[0]
+    assert "Strength minutes" in errors[0]

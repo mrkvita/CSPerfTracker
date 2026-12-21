@@ -64,16 +64,29 @@ class WorkoutFacade:
         """Workouts from `start` to `end` inclusive, oldest first."""
         return self._repo.select(user_id, value_range=date_bounds(start, end))
 
-    def save_manual(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
-        """Replace all of the day's workouts (including Suunto ones) with the manual ones given.
+    def save_manual(
+        self,
+        user_id: str,
+        day: date,
+        workouts: Iterable[WorkoutRecord],
+        types: Iterable[str] = COUNTED_TYPES,
+    ) -> None:
+        """Replace the day's workouts of `types` (Suunto ones too) with the manual ones given.
 
-        An empty list clears the day, which hands it back to the next sync.
+        Workouts of any other type stay as they are: a form that edited only the strength total
+        must not turn Suunto's endurance into a manual value or delete its "other" workouts.
+        No manual workouts for a type clears it, which hands it back to the next sync.
         """
         items = list(workouts)
+        replaced = set(types)
         _check(day, items, manual=True)
+        if any(w.type not in replaced for w in items):
+            raise ValueError(f"Workouts must be of the types {sorted(replaced)}")
         with self._repo.transaction():
+            existing = self._repo.select(user_id, value_range=date_bounds(day, day))
+            kept = [w for w in existing if w.type not in replaced]
             self._repo.delete_where(user_id, "day", day.isoformat())
-            self._repo.insert_many(user_id, items)
+            self._repo.insert_many(user_id, [*kept, *items])
 
     def merge_synced(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
         """Store the synced workouts of the day (all of them, as Suunto reports the whole day).

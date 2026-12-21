@@ -19,6 +19,8 @@ from sources.manual import (
     workouts,
 )
 
+WORKOUT_TYPE = {"endurance_min": "endurance", "strength_min": "strength"}  # field -> workout type
+
 
 def build_rows(records: Sequence[DayRecord], start: date, end: date) -> list[DayRow]:
     """One row for every day from `start` to `end` inclusive, newest first (empty days too).
@@ -56,5 +58,8 @@ def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Seque
             if names:
                 db.days.save_manual(user_id, day_record(row), names)
             if changed & set(WORKOUT_FIELDS):
-                db.workouts.save_manual(user_id, row.day, workouts(row, changed))
+                # only the types the user edited: the other total stays as it is (Suunto's, say)
+                kinds = {WORKOUT_TYPE[name] for name in changed & set(WORKOUT_FIELDS)}
+                mine = [w for w in workouts(row, changed) if w.type in kinds]
+                db.workouts.save_manual(user_id, row.day, mine, kinds)
     return len(changes)

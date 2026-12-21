@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC
 
 from sources.manual.mapper import exists_locally, sleep_times
-from sources.manual.row import SLEEP_FIELDS, WORKOUT_FIELDS, DayRow
+from sources.manual.row import SLEEP_FIELDS, DayRow
 
 MOOD_RANGE = (1, 5)
 MAX_WARMUP_MIN = 240  # minutes of deathmatch before playing
@@ -63,10 +63,10 @@ def validate(row: DayRow, changed: frozenset[str]) -> list[str]:
         errors.append(_range_error("Mood", row.mood, *MOOD_RANGE))
     if "warmup_min" in changed:
         errors.append(_range_error("Warm-up minutes", row.warmup_min, 0, MAX_WARMUP_MIN))
-    if changed & set(WORKOUT_FIELDS):
-        # both totals: saving replaces the day's workouts, so the unchanged one is saved too
-        # (no upper limit: a long day on foot is real, and Suunto's workouts have none either)
+    # (no upper limit: a long day on foot is real, and Suunto's workouts have none either)
+    if "endurance_min" in changed:
         errors.append(_minimum_error("Endurance minutes", row.endurance_min, 0))
+    if "strength_min" in changed:
         errors.append(_minimum_error("Strength minutes", row.strength_min, 0))
     if changed & set(SLEEP_FIELDS):
         errors.extend(_sleep_errors(row))

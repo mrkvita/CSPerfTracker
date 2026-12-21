@@ -626,6 +626,26 @@ def test_sync_replaces_older_synced_workouts(db: Database) -> None:
     assert db.workouts.list_range(USER, DAY, DAY) == [_suunto(DAY, "endurance", 55)]
 
 
+def test_save_manual_replaces_only_the_given_types(db: Database) -> None:
+    run = _activity(DAY, "endurance", "RUNNING", 40)
+    lift = _activity(DAY, "strength", "GYM", 30)
+    yoga = _activity(DAY, "other", "YOGA", 60)
+    db.workouts.merge_synced(USER, DAY, [run, lift, yoga])
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 10)], ["strength"])
+    assert sorted(db.workouts.list_range(USER, DAY, DAY), key=lambda w: w.type) == [
+        run,
+        yoga,
+        _manual(DAY, "strength", 10),
+    ]
+    db.workouts.save_manual(USER, DAY, [], ["strength"])  # cleared: back to the sync
+    assert sorted(w.type for w in db.workouts.list_range(USER, DAY, DAY)) == ["endurance", "other"]
+
+
+def test_save_manual_refuses_workouts_of_another_type(db: Database) -> None:
+    with pytest.raises(ValueError, match="types"):
+        db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 10)], ["strength"])
+
+
 def test_syncing_one_day_leaves_other_days_alone(db: Database) -> None:
     other = date(2026, 12, 2)
     db.workouts.save_manual(USER, other, [_manual(other, "endurance", 30)])
