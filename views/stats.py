@@ -47,6 +47,8 @@ SCROLL_KEY = "scroll-to-detail"  # session state: a day was just clicked, so scr
 # Number format of each stat on the day detail cards; any other stat gets one decimal.
 STAT_FORMATS = {"K/D": ".2f", "K/R": ".2f", "HS %": ".0f", "Win rate %": ".0f", ELO_CHANGE: "+.0f"}
 CARDS_PER_ROW = 4
+MARKER_SIZE = 12  # big enough to click a day (plotly's default of 6 is hard to hit)
+HOVER_DISTANCE = 40  # px: a click selects the nearest point within this distance
 
 
 def pick_range(label: str, key: str, low: date, high: date) -> tuple[date, date] | None:
@@ -151,6 +153,8 @@ def scatter_figure(points: pd.DataFrame, factor: Factor, stat: str, trend: bool)
     )
     # the trendline's own hover would show its internal formula and column names
     figure.update_traces(hoverinfo="skip", selector={"mode": "lines"})
+    figure.update_traces(marker_size=MARKER_SIZE, selector={"mode": "markers"})
+    figure.update_layout(hoverdistance=HOVER_DISTANCE)
     if factor.clock:
         ticks, text = _clock_ticks(points["factor"])
         figure.update_xaxes(tickvals=ticks, ticktext=text)
@@ -167,6 +171,7 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             name=stat,
             mode="lines+markers",
             line={"color": STAT_COLOR},
+            marker={"size": MARKER_SIZE},
             customdata=points[["iso"]],
             hovertemplate="%{x}<br>" + stat + ": %{y:.1f}<extra></extra>",
         ),
@@ -179,6 +184,7 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             name=factor.label,
             mode="lines+markers",
             line={"color": FACTOR_COLOR},
+            marker={"size": MARKER_SIZE},
             customdata=points[["iso", "shown"]],
             hovertemplate="%{x}<br>" + factor.label + ": %{customdata[1]}<extra></extra>",
         ),
@@ -191,7 +197,7 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
     if factor.clock:
         ticks, text = _clock_ticks(points["factor"])
         figure.update_yaxes(tickvals=ticks, ticktext=text, secondary_y=True)
-    figure.update_layout(legend={"orientation": "h", "y": 1.1})
+    figure.update_layout(legend={"orientation": "h", "y": 1.1}, hoverdistance=HOVER_DISTANCE)
     return figure
 
 
