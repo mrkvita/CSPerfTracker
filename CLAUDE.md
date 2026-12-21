@@ -234,7 +234,8 @@ Treat this as a codebase that may go public, even though today it's one user on 
   - Workouts: min-max per type (endurance, strength) over the days with more than 0 minutes of it; a day
     with 0 minutes of a type leaves that type out of the average (rest days are not punished).
   - Fall asleep / wake-up time: scored as regularity, 1 minus the distance from my usual time (median of the
-    previous 14 days) divided by 2 h, at least 0. Days without a baseline get no score.
+    previous 14 days, needing at least 7 logged days in that window) divided by 2 h, at least 0. Days
+    without a baseline get no score.
   - Weights add up to 1: sleep, fall asleep regularity, wake-up regularity, mood, warm-up 0.17 each;
     coffee 0.07; endurance 0.04; strength 0.04. They live in one constants table. On a day when a workout
     type is left out, the remaining weights are rescaled to add up to 1 again.
@@ -269,6 +270,7 @@ sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manua
                          # (every source gets its own folder)
 analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
 analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
+analysis/lifestyle.py     # lifestyle score: scaling rules, WEIGHTS, lifestyle_scores() (F7)
 analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
 analysis/summary.py      # overall numbers: Stats page cards, Matches page table
 assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
