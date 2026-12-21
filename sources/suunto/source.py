@@ -6,11 +6,15 @@ the app only ever sees `DayRecord`s. Workouts are not mapped yet (F9), so that l
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
+from core.config import LOCAL_TIMEZONE
 from core.models import DayRecord, WorkoutRecord
 from sources.suunto.client import SuuntoClient
 from sources.suunto.mapper import parse_sleep_days
+
+_LOCAL = ZoneInfo(LOCAL_TIMEZONE)
 
 
 class SuuntoSource:
@@ -20,11 +24,16 @@ class SuuntoSource:
         self._client = client
 
     def fetch_days(self, since: datetime | None) -> tuple[list[DayRecord], list[WorkoutRecord]]:
-        """Sleep days from `since` onwards (None = everything), oldest first.
+        """Complete sleep days from the day of `since` onwards (None = everything), oldest first.
 
-        `since` filters on the sleep's start (Suunto's entry timestamp), so a night that began
-        before `since` and ended after it is not returned: callers ask for a little extra.
+        Suunto filters on the sleep's *start*, and a night ending on day D starts on D or the day
+        before. So the export is asked from the start of the previous day and the days before
+        `since`'s day are dropped: every returned day has all of its sleeps, and the longest one
+        is really the longest (a short afternoon sleep never stands in for a cut-off night).
         """
-        since_ms = 0 if since is None else max(0, int(since.timestamp() * 1000))
-        entries = self._client.get_sleep_export(since_ms)
-        return parse_sleep_days(entries), []
+        if since is None:
+            return parse_sleep_days(self._client.get_sleep_export(0)), []
+        first_day = since.astimezone(_LOCAL).date()
+        request_from = datetime.combine(first_day - timedelta(days=1), time.min, tzinfo=_LOCAL)
+        entries = self._client.get_sleep_export(max(0, int(request_from.timestamp() * 1000)))
+        return [d for d in parse_sleep_days(entries) if d.day >= first_day], []
