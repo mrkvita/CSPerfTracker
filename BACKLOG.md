@@ -22,7 +22,7 @@ no secrets or personal data in git, security rules from CLAUDE.md respected,
   Done when: refresh button fills the match tables.
 - [x] **F3 Daily log**: Health page, editable table, validated manual input.
   Done when: a day can be entered and persists.
-- [x] **F4 First insight**: round-weighted daily stat, hours slept vs ADR scatter + trendline, r and n.
+- [x] **F4 First insight**: round-weighted daily stat, hours slept vs ADR scatter + trendline, the link in plain words with a trust score.
   Done when: first real graph from my data.
 - [ ] **F5 Stats page**: stat cards, stat and factor dropdowns, date range, line/scatter switch, all manual factors.
   Done when: every manual factor can be graphed against every stat.

@@ -26,5 +26,5 @@ files = ["app.py", "views", "core", "sources", "analysis", "tests"]
 testpaths = ["tests"]
 
 [[tool.mypy.overrides]]
-module = ["plotly", "plotly.*"]
-ignore_missing_imports = true  # plotly ships no type stubs or py.typed marker
+module = ["plotly", "plotly.*", "statsmodels", "statsmodels.*"]
+ignore_missing_imports = true  # plotly and statsmodels ship no type stubs or py.typed marker

@@ -203,11 +203,15 @@ Treat this as a codebase that may go public, even though today it's one user on 
 
 ## Analysis
 
-- **Daily stat** = that day's matches averaged, weighted by rounds played.
+- **Daily stat** = that day's matches averaged, weighted by rounds played. A "day" is a gaming day:
+  it starts at 05:00 local time, so a match finishing at 00:30 belongs to the previous day (it
+  follows that day's sleep, not the sleep after it). See `GAMING_DAY_START` in `analysis/correlate.py`.
   Days without matches stay in the log but are left out of the graphs.
 - **Stat dropdown**: ADR, K/D, K/R, HS%, win rate, Elo change, Leetify rating (when that source is on).
 - **Per factor**: line chart over time (health metric and daily stat) by default, with a switch to a
-  scatter (factor on x, daily stat on y) + OLS trendline + the link in plain words next to it (strength, direction, number of days, a warning when there are too few days; the exact Pearson r only in a tooltip).
+  scatter (factor on x, daily stat on y) + OLS trendline + the link in plain words next to it (strength, direction, number of days and a trust score = 1 minus
+  the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
+  the exact Pearson r only in a tooltip).
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
   warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
   steps) become extra factors once synced.

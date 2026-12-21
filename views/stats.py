@@ -1,6 +1,7 @@
 """Stats page (wireframe p.2): FACEIT stats + correlation graphs.
 
-Built so far (F4): one graph, hours slept vs. ADR, with an OLS trendline and the link described in plain words.
+Built so far (F4): one graph, hours slept vs. ADR, with an OLS trendline and the link described in
+plain words (strength, direction, a trust score for the number of days logged).
 Still to come: F5 stat cards, stat and factor dropdowns, date range, line/scatter switch;
 F6 day detail when a day in the chart is clicked.
 """
@@ -12,7 +13,7 @@ import streamlit as st
 
 from analysis.correlate import (
     MIN_POINTS_FOR_TREND,
-    RELIABLE_DAYS,
+    TRUST_THRESHOLD,
     daily_adr,
     pearson,
     sleep_vs_adr,
@@ -40,28 +41,35 @@ if points.empty:
     st.stop()
 
 correlation = pearson(points["sleep_hours"], points["adr"])
-left, right = st.columns(2)
-left.metric("Days compared", len(points))
+days_col, link_col, trust_col = st.columns(3)
+days_col.metric("Days compared", len(points))
 if correlation is None:
-    right.metric("Link between sleep and ADR", "Can't tell yet")
+    link_col.metric("Link between sleep and ADR", "Can't tell yet")
+    trust_col.metric("Trust", "n/a")
+    if len(points) >= MIN_POINTS_FOR_TREND:
+        st.caption("Sleep or ADR is the same on every day, so there is nothing to compare.")
 else:
-    right.metric(
+    link_col.metric(
         "Link between sleep and ADR",
         correlation.strength,
         help=f"Pearson correlation r = {correlation.r:+.2f} (from -1 to +1; 0 means no link).",
     )
+    trust_col.metric(
+        "Trust",
+        f"{correlation.trust:.0%}",
+        help=(
+            "How sure we can be that this link is not just luck, for this number of days "
+            f"(1 minus the p-value). {TRUST_THRESHOLD:.0%} or more is the usual bar in "
+            "statistics for calling a link real."
+        ),
+    )
     st.write(correlation.sentence("sleep", "ADR"))
-    if not correlation.reliable:
-        st.caption(
-            f"Only {correlation.n} days so far: too few to trust. "
-            f"Around {RELIABLE_DAYS} or more days make it meaningful."
-        )
 
 figure = px.scatter(
     points,
     x="sleep_hours",
     y="adr",
-    trendline="ols" if len(points) >= MIN_POINTS_FOR_TREND and correlation else None,
+    trendline="ols" if correlation else None,
     hover_data={"day": True, "sleep_hours": ":.1f", "adr": ":.1f"},
     labels={"sleep_hours": "Sleep (h)", "adr": "ADR (round-weighted daily average)"},
 )
