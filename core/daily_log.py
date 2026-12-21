@@ -47,5 +47,5 @@ def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Seque
             if names:
                 db.days.save_manual(user_id, day_record(row), names)
             if changed & set(WORKOUT_FIELDS):
-                db.workouts.save_manual(user_id, row.day, workouts(row))
+                db.workouts.save_manual(user_id, row.day, workouts(row, changed))
     return len(changes)

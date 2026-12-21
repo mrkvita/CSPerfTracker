@@ -16,7 +16,7 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
 _ELO_SNAPSHOTS = """
@@ -28,8 +28,34 @@ CREATE TABLE IF NOT EXISTS elo_snapshots (
 );
 """
 
+# `minutes >= 0`: a 0-minute manual workout is how "I did no endurance" survives a sync.
+_WORKOUTS = """
+CREATE TABLE IF NOT EXISTS workouts (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT    NOT NULL,
+    day     TEXT    NOT NULL,
+    type    TEXT    NOT NULL,
+    minutes INTEGER NOT NULL CHECK (minutes >= 0),
+    source  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workouts_user_day ON workouts (user_id, day);
+"""
+
+# v3: SQLite can't change a CHECK in place, so the table is rebuilt (ids are kept).
+_WORKOUTS_ALLOW_ZERO = "\n".join(
+    (
+        "DROP INDEX idx_workouts_user_day;",
+        "ALTER TABLE workouts RENAME TO workouts_old;",
+        _WORKOUTS,
+        "INSERT INTO workouts (id, user_id, day, type, minutes, source)",
+        "    SELECT id, user_id, day, type, minutes, source FROM workouts_old;",
+        "DROP TABLE workouts_old;",
+    )
+)
+
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
+    2: _WORKOUTS_ALLOW_ZERO,  # v3: 0-minute manual workouts for F3
 }
 
 _SCHEMA = (
@@ -73,16 +99,6 @@ CREATE TABLE IF NOT EXISTS days (
     PRIMARY KEY (user_id, day)
 );
 
-CREATE TABLE IF NOT EXISTS workouts (
-    id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT    NOT NULL,
-    day     TEXT    NOT NULL,
-    type    TEXT    NOT NULL,
-    minutes INTEGER NOT NULL CHECK (minutes > 0),
-    source  TEXT    NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_workouts_user_day ON workouts (user_id, day);
-
 CREATE TABLE IF NOT EXISTS sync_state (
     user_id        TEXT NOT NULL,
     source         TEXT NOT NULL,
@@ -91,6 +107,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
 );
 """
     + _ELO_SNAPSHOTS
+    + _WORKOUTS
 )
 
 

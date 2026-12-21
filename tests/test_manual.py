@@ -58,10 +58,27 @@ def test_workouts_become_one_manual_workout_per_non_zero_total() -> None:
     assert workouts(DayRow(DAY)) == []
 
 
-def test_changed_fields_treats_empty_workout_total_as_zero() -> None:
+def test_changed_fields_tells_an_empty_workout_total_from_zero() -> None:
     before = DayRow(DAY, endurance_min=None, mood=3)
     after = DayRow(DAY, endurance_min=0, mood=4)
-    assert changed_fields(before, after) == {"mood"}
+    assert changed_fields(before, after) == {"endurance_min", "mood"}
+
+
+def test_a_zero_total_the_user_typed_is_kept_as_a_zero_minute_workout() -> None:
+    row = DayRow(DAY, endurance_min=0, strength_min=0)
+    result = workouts(row, frozenset({"endurance_min"}))
+    assert [(w.type, w.minutes) for w in result] == [("endurance", 0)]
+    assert workouts(row) == []  # a 0 nobody typed (only derived) is not a workout
+
+
+def test_a_zero_next_to_a_real_workout_needs_no_workout_of_its_own() -> None:
+    row = DayRow(DAY, endurance_min=0, strength_min=30)
+    result = workouts(row, frozenset({"endurance_min", "strength_min"}))
+    assert [(w.type, w.minutes) for w in result] == [("strength", 30)]
+
+
+def test_clearing_both_totals_leaves_no_workouts() -> None:
+    assert workouts(DayRow(DAY), frozenset({"endurance_min", "strength_min"})) == []
 
 
 def test_valid_row_has_no_errors() -> None:

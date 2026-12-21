@@ -262,7 +262,9 @@ tests/
   - Times are typed as 24-hour text (`8:30`, `830`, `23:15`, `8h30`; see `sources/manual/parsing.py`).
     The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
     (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.
-  - Workouts are two columns (endurance min, strength min) that become one manual workout each.
+  - Workouts are two columns (endurance min, strength min) that become one manual workout each. A 0 typed
+    by hand is kept as a 0-minute manual workout (when no total is above 0), so it survives syncs
+    (`workouts.minutes >= 0`, schema v3); only empty cells hand the day back to the sync.
   - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.

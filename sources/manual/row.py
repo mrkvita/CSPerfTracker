@@ -56,12 +56,5 @@ def row_from_record(record: DayRecord) -> DayRow:
 
 
 def changed_fields(before: DayRow, after: DayRow) -> frozenset[str]:
-    """Names of the editable fields whose value differs. An empty workout total equals 0."""
-    changed = set()
-    for name in _EDITABLE:
-        old, new = getattr(before, name), getattr(after, name)
-        if name in WORKOUT_FIELDS:
-            old, new = old or 0, new or 0
-        if old != new:
-            changed.add(name)
-    return frozenset(changed)
+    """Names of the editable fields whose value differs (an empty cell is not 0: see `workouts`)."""
+    return frozenset(name for name in _EDITABLE if getattr(before, name) != getattr(after, name))
