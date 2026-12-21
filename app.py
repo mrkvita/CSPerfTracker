@@ -40,7 +40,7 @@ def refresh_faceit() -> None:
 
 
 def sync_suunto(full: bool = False) -> None:
-    """Sidebar button action: pull sleep from Suunto (at most once a day) into the health log.
+    """Sidebar button action: pull sleep, steps and workouts from Suunto (at most once a day).
 
     `full` re-reads the whole history and ignores the daily limit.
     """
@@ -58,9 +58,10 @@ def sync_suunto(full: bool = False) -> None:
                 session_file=settings.db_path.parent / "suunto_session.json",
             ) as client,
         ):
+            source = SuuntoSource(client)
             result = sync_days(
                 get_database(),
-                SuuntoSource(client),
+                source,
                 SUUNTO,
                 settings.user_id,
                 datetime.now(UTC),
@@ -75,7 +76,12 @@ def sync_suunto(full: bool = False) -> None:
                 f"Suunto was synced recently. Next sync possible {until:%Y-%m-%d %H:%M}."
             )
         else:
-            st.sidebar.success(f"{result.days} days from Suunto.")
+            st.sidebar.success(f"{result.days} days and {result.workouts} workouts from Suunto.")
+            if source.skipped_workouts:
+                skipped = ", ".join(f"{n}× {name}" for name, n in source.skipped_workouts.items())
+                st.sidebar.info(
+                    f"Not counted as workouts: {skipped}."
+                )  # names are ours, not Suunto's
 
 
 st.set_page_config(page_title="CS2 performance tracker", layout="wide")
