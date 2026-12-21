@@ -208,6 +208,9 @@ Treat this as a codebase that may go public, even though today it's one user on 
   follows that day's sleep, not the sleep after it). See `GAMING_DAY_START` in `analysis/correlate.py`.
   Days without matches stay in the log but are left out of the graphs.
 - **Stat dropdown**: ADR, K/D, K/R, HS%, win rate, Elo change, Leetify rating (when that source is on).
+  Per-match K/D, K/R, HS% and rating are averaged like ADR (by rounds); win rate is the plain share of
+  matches won. Elo change of a day = the snapshot after its last match minus the one before its first;
+  left out when another day's matches fall between the two snapshots. A stat with no data isn't offered.
 - **Per factor**: line chart over time (health metric and daily stat) by default, with a switch to a
   scatter (factor on x, daily stat on y) + OLS trendline + the link in plain words next to it (strength, direction, number of days and a trust score = 1 minus
   the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
@@ -243,7 +246,9 @@ sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord
                          # parsing.py (typed clock times), validation.py
 sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manual/ when built
                          # (every source gets its own folder)
-analysis/correlate.py  analysis/summary.py   # summary = overall stats table of the Matches page
+analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
+analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
+analysis/summary.py      # overall numbers: Stats page cards, Matches page table
 assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
