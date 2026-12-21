@@ -174,7 +174,7 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
 
 db = get_database()
 user_id = get_settings().user_id
-today = datetime.now(ZoneInfo(LOCAL_TIMEZONE)).date()
+today = _current_day()
 
 
 def _first_day(today: date) -> date:
@@ -183,6 +183,25 @@ def _first_day(today: date) -> date:
     stored = db.days.list_range(user_id, date.min, today)
     candidates += [d.day for d in stored[:1]]
     candidates += [m.played_at.date() for m in db.matches.list_all(user_id)[:1]]
+def _pin_today() -> None:
+    """Save button callback (runs before the rerun it triggers): keep `today` as it was."""
+    st.session_state["health_pin_today"] = True
+
+
+def _current_day() -> date:
+    """Today, except on the rerun of a Save press: then the day the table was drawn with.
+
+    The table is matched to its edits by its data. If midnight passed while the user typed, a
+    new "today" row would change that data and the edits would be lost (or land on other days).
+    """
+    pinned = st.session_state.pop("health_pin_today", False)
+    if pinned and "health_today" in st.session_state:
+        return st.session_state["health_today"]  # type: ignore[no-any-return]
+    day = datetime.now(ZoneInfo(LOCAL_TIMEZONE)).date()
+    st.session_state["health_today"] = day
+    return day
+
+
     return min(candidates)
 
 
@@ -296,7 +315,11 @@ with st.container(border=True, key="daily-log"):
             },
         )
         submitted = st.form_submit_button(
-            "Save changes", type="primary", icon=":material/save:", width="stretch"
+            "Save changes",
+            type="primary",
+            icon=":material/save:",
+            width="stretch",
+            on_click=_pin_today,
         )
 
     # Messages under the Save button. "Saved" comes from the rerun that follows a save.
