@@ -1,48 +1,21 @@
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
 import pandas as pd
 import pytest
 
-from analysis.correlate import Correlation, daily_adr, gaming_day, pearson, sleep_vs_adr
-from core.models import DayRecord, MatchRecord
+from analysis.correlate import (
+    FACTORS,
+    Correlation,
+    Factor,
+    factor_vs_stat,
+    gaming_day,
+    pearson,
+)
+from core.models import DayRecord
 
 PRAGUE = timezone(timedelta(hours=1))
-
-
-def match(day: int, hour: int, rounds: int, adr: float | None) -> MatchRecord:
-    return MatchRecord(
-        match_id=f"{day}-{hour}",
-        played_at=datetime(2026, 12, day, hour, 0, tzinfo=PRAGUE),
-        map="de_mirage",
-        rounds=rounds,
-        kills=10,
-        deaths=10,
-        assists=0,
-        adr=adr,
-        hs_pct=None,
-        won=True,
-        rating=None,
-        kast=None,
-        source="faceit",
-    )
-
-
-def test_daily_adr_is_weighted_by_rounds() -> None:
-    result = daily_adr([match(1, 10, 10, 60.0), match(1, 12, 30, 100.0)])
-    assert result == {date(2026, 12, 1): pytest.approx(90.0)}
-
-
-def test_daily_adr_groups_by_gaming_day_and_skips_missing_adr() -> None:
-    result = daily_adr(
-        [
-            match(1, 23, 20, 70.0),
-            match(2, 0, 20, 90.0),
-            match(2, 1, 20, None),
-            match(2, 9, 20, 50.0),
-        ]
-    )
-    # the 00:00 match still belongs to Dec 1 (it follows Dec 1's sleep), the 09:00 one to Dec 2
-    assert result == {date(2026, 12, 1): pytest.approx(80.0), date(2026, 12, 2): 50.0}
 
 
 def test_gaming_day_cutoff_is_five_in_the_morning() -> None:
@@ -51,23 +24,73 @@ def test_gaming_day_cutoff_is_five_in_the_morning() -> None:
     assert gaming_day(datetime(2026, 1, 1, 0, 30, tzinfo=PRAGUE)) == date(2025, 12, 31)
 
 
-def test_daily_adr_empty() -> None:
-    assert daily_adr([]) == {}
+def day(d: int, **fields: Any) -> DayRecord:
+    return replace(DayRecord(day=date(2026, 12, d)), **fields)
 
 
-def test_sleep_vs_adr_keeps_only_days_with_both() -> None:
+def factor(label: str) -> Factor:
+    return next(f for f in FACTORS if f.label == label)
+
+
+def test_factor_vs_stat_keeps_only_days_with_both() -> None:
     days = [
-        DayRecord(day=date(2026, 12, 1), sleep_hours=7.5),
-        DayRecord(day=date(2026, 12, 2), sleep_hours=None),
-        DayRecord(day=date(2026, 12, 3), sleep_hours=6.0),  # no matches that day
+        day(1, sleep_hours=7.5),
+        day(2, sleep_hours=None),
+        day(3, sleep_hours=6.0),  # no matches that day
     ]
-    adr = {date(2026, 12, 1): 80.0, date(2026, 12, 2): 70.0}
-    table = sleep_vs_adr(days, adr)
-    assert table.to_dict("records") == [{"day": date(2026, 12, 1), "sleep_hours": 7.5, "adr": 80.0}]
+    stat = {date(2026, 12, 1): 80.0, date(2026, 12, 2): 70.0}
+    table = factor_vs_stat(days, stat, factor("Sleep (h)"))
+    assert table.to_dict("records") == [{"day": date(2026, 12, 1), "factor": 7.5, "stat": 80.0}]
 
 
-def test_sleep_vs_adr_empty_keeps_columns() -> None:
-    assert list(sleep_vs_adr([], {}).columns) == ["day", "sleep_hours", "adr"]
+def test_factor_vs_stat_empty_keeps_columns() -> None:
+    assert list(factor_vs_stat([], {}, FACTORS[0]).columns) == ["day", "factor", "stat"]
+
+
+def test_factor_vs_stat_is_sorted_by_day() -> None:
+    days = [day(3, mood=4), day(1, mood=2)]
+    stat = {date(2026, 12, 1): 1.0, date(2026, 12, 3): 2.0}
+    table = factor_vs_stat(days, stat, factor("Mood (1-5)"))
+    assert list(table["day"]) == [date(2026, 12, 1), date(2026, 12, 3)]
+
+
+def test_missing_values_are_left_out_not_counted_as_zero() -> None:
+    stat = {date(2026, 12, 1): 80.0}
+    for label in ("Coffee (0 = no, 1 = yes)", "Warm-up (min)", "Endurance (min)", "Strength (min)"):
+        assert factor_vs_stat([day(1)], stat, factor(label)).empty
+
+
+def test_every_manual_factor_reads_its_day_field() -> None:
+    record = DayRecord(
+        day=date(2026, 12, 1),
+        bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
+        wake_time=datetime(2026, 12, 1, 7, 15, tzinfo=PRAGUE),
+        sleep_hours=7.75,
+        coffee=True,
+        mood=4,
+        warmup_min=20,
+        endurance_min=45,
+        strength_min=0,
+    )
+    values = {f.label: f.value(record) for f in FACTORS}
+    assert values == {
+        "Sleep (h)": 7.75,
+        "Fall asleep time": pytest.approx(-0.5),
+        "Wake-up time": pytest.approx(7.25),
+        "Coffee (0 = no, 1 = yes)": 1.0,
+        "Mood (1-5)": 4,
+        "Warm-up (min)": 20,
+        "Endurance (min)": 45,
+        "Strength (min)": 0,
+    }
+
+
+@pytest.mark.parametrize(("hour", "minute", "expected"), [(23, 0, -1.0), (0, 30, 0.5), (3, 0, 3.0)])
+def test_fall_asleep_time_is_smooth_across_midnight(
+    hour: int, minute: int, expected: float
+) -> None:
+    moment = datetime(2026, 12, 1, hour, minute, tzinfo=PRAGUE)
+    assert factor("Fall asleep time").value(day(1, bedtime=moment)) == expected
 
 
 def test_pearson_perfect_line() -> None:
@@ -102,23 +125,30 @@ def test_strength_words_ignore_sign(r: float, word: str) -> None:
 
 
 def test_sentence_is_plain_when_trusted() -> None:
-    assert Correlation(0.5, 40, p_value=0.001).sentence("sleep", "ADR") == (
+    assert Correlation(0.5, 40, p_value=0.001).sentence("more sleep", "ADR") == (
         "On days with more sleep, your ADR tends to be higher."
     )
-    assert "lower" in Correlation(-0.5, 40, p_value=0.001).sentence("sleep", "ADR")
+    assert "lower" in Correlation(-0.5, 40, p_value=0.001).sentence("more sleep", "ADR")
 
 
 def test_sentence_is_weaker_below_the_trust_bar() -> None:
-    text = Correlation(-0.6, 8, p_value=0.11).sentence("sleep", "ADR")
+    text = Correlation(-0.6, 8, p_value=0.11).sentence("more sleep", "ADR")
     assert text.startswith("Early sign only")
     assert "lower" in text
     assert "Not proven yet" in text
 
 
+def test_sentence_for_a_yes_no_factor() -> None:
+    assert Correlation(0.5, 40, p_value=0.001).sentence("coffee", "K/D") == (
+        "On days with coffee, your K/D tends to be higher."
+    )
+
+
 def test_sentence_without_link() -> None:
-    assert Correlation(0.02, 40, p_value=0.9).sentence("sleep", "ADR") == (
+    assert Correlation(0.02, 40, p_value=0.9).sentence("more sleep", "ADR") == (
         "No clear link between sleep and your ADR."
     )
+    assert "between coffee and" in Correlation(0.02, 40, p_value=0.9).sentence("coffee", "ADR")
 
 
 def test_trust_is_one_minus_p_and_bar_is_95_percent() -> None:

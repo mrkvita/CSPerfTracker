@@ -75,6 +75,13 @@ h2, h3,
 .st-key-card-mood    { --accent: #ff3d9a; }
 .st-key-card-coffee  { --accent: #ffb020; }
 .st-key-card-workout { --accent: #2bff88; }
+/* Stats page cards (matches and elo keep the default cyan) */
+.st-key-card-winrate { --accent: #2bff88; }
+.st-key-card-kd      { --accent: #b57bff; }
+.st-key-card-kda     { --accent: #5aa9ff; }
+.st-key-card-kr      { --accent: #ff3d9a; }
+.st-key-card-adr     { --accent: #ffb020; }
+.st-key-card-hs      { --accent: #ff6b4a; }
 /* sleep: cyan (good) / violet (ok) / pink (bad) by the average (same thresholds as the table) */
 .st-key-card-sleep-good { --accent: #22e5ff; }
 .st-key-card-sleep-ok   { --accent: #b57bff; }
@@ -111,12 +118,15 @@ h2, h3,
 .st-key-card-mood-2 [data-testid="stMetricValue"],
 .st-key-card-mood-3 [data-testid="stMetricValue"],
 .st-key-card-mood-4 [data-testid="stMetricValue"],
-.st-key-card-mood-5 [data-testid="stMetricValue"] {
+.st-key-card-mood-5 [data-testid="stMetricValue"],
+.st-key-card-kda [data-testid="stMetricValue"] {
   font-size: 1.7rem;
 }
 
-/* the daily-log card (controls, table and page controls) */
-.st-key-daily-log {
+/* panels: the daily-log card, the Stats page's stat cards and correlation graphs */
+.st-key-daily-log,
+.st-key-stats-panel,
+.st-key-graph-panel {
   border: 1px solid #3a2f7a !important;
   border-radius: 16px;
   background: rgba(21, 21, 39, 0.72);
