@@ -53,8 +53,8 @@ score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that co
   by the project, not taken from research. Regular timing predicted lower mortality than sleep
   duration in a large observational study (UK Biobank); the 14-day window and the 2 h limit are also
   chosen by the project.
-- Weights are constants in one place and can be changed. Suunto extras (HRV, recovery, ...) are not
-  part of the score yet.
+- Weights are constants in one place and can be changed. Suunto extras (HRV, deep/REM, steps, ...) are
+  not part of the score.
 
 ## Setup
 
@@ -104,7 +104,12 @@ fall asleep or wake-up, so a day you cleared is refilled. **Sync everything** re
 history; it ignores the once-a-day limit, so use it sparingly. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
 has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
 without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
-Workouts are not synced yet.
+Workouts come with the sync too: running, cycling, hiking, walking, swimming and similar count as
+endurance, gym and similar as strength (the list is in `sources/suunto/activities.py`). Other activities
+are not counted and the sync tells you which. A day's synced workouts of a type replace the ones you typed
+for that type; the other type keeps yours. Steps, deep/REM sleep, sleep heart rate and HRV are stored too
+and can be graphed on the Stats page (they are not in the Health table or the score). The first sync after
+this update re-reads the whole history once.
 
 ## Development
 

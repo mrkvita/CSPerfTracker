@@ -99,8 +99,9 @@ class WorkoutRecord:          # one row per workout (a day can have several)
 Merge rule (decided on PR #8, reverses the first plan): per field, a value from Suunto wins over a
 manual one, and manual values stay wherever Suunto has none. A sync that brings a value for a field
 entered by hand replaces it and the field is no longer manual. Coffee, mood and warm-up are
-manual-only (Suunto has nothing for them), so a sync never touches them. For workouts the old rule
-stays until F9 decides it: a day with manually entered workouts replaces that day's Suunto workouts.
+manual-only (Suunto has nothing for them), so a sync never touches them. Workouts follow the same rule
+per type (decided in F9): a sync with endurance workouts for a day replaces that day's manual endurance
+workouts (the same for strength); a type Suunto has none of keeps its manual workouts.
 Storage enforces this: `days.manual_fields` records which fields were entered by hand;
 `DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
 only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
@@ -169,13 +170,23 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
     (a night); a day can have a second, shorter unflagged sleep (the longest one per day wins); `quality`
     is 0..1 with no published formula; `feeling` is always 5 (a default, ignored).
   - `/v1/sleepstages/export` → `{stage: AWAKE|REM|LIGHT|DEEP, duration}`
-  - `/v1/recovery/export` → `{balance: 0..1, stressState: int}`
-  - `/v1/activity/export` → `{hr, stepCount, energyConsumption (J)}`
-- **Workouts** (needed now, since it's one of the five inputs): `GET /apiserver/v1/workouts` on the
-  main host (`limit`, `offset`, `since`). Map each workout to a `WorkoutRecord`: duration → minutes,
-  Suunto activity type → `endurance` (run, bike, swim, ...) or `strength` (gym, ...).
-  Verify field names and activity ids against a real response before mapping; unmapped types
-  need a decision (skip or ask) rather than a silent guess.
+  - `/v1/recovery/export` → `{balance: 0..1, stressState: int}` as documented, but **empty for my
+    account** (checked F9, even with `since=0`), so recovery is not read and `DayRecord.recovery` stays empty.
+  - `/v1/activity/export` → `{hr, stepCount, energyConsumption (J)}`, one entry per 10 minutes; a day's
+    steps are the sum of its local-day entries (today is left out, it isn't over).
+  - Heart rates (`hrAvg`, `hr`) are beats per **second** (1.05 = 63 bpm): multiplied by 60. `avgHrv` 0.0 means
+    "not measured" (sample count 1) and is dropped. (F8 stored them raw; schema v6 clears them and the
+    next sync re-reads the whole history.)
+- **Workouts**: `GET https://api.sports-tracker.com/apiserver/v1/workouts` (`limit`, `offset`, `since`),
+  JSON `{"payload": [...], "metadata": {...}}`, paged 100 at a time. Checked against a real response:
+  `activityId` (int), `startTime` (ms epoch), `totalTime` (seconds of moving time, pauses excluded),
+  `workoutKey`. A workout belongs to the local day it started (not the 05:00 gaming day) and its
+  minutes are `totalTime` rounded. `sources/suunto/activities.py` holds Suunto's activity ids and the
+  one place that decides which count: walking, running, cycling, hiking, swimming, trekking, rowing,
+  skiing, ... → `endurance`; gym, outdoor gym, CrossFit, kettlebell, calisthenics → `strength`.
+  **Everything else is skipped, never guessed**: the sync message says how many of which activity were
+  not counted (Other 1, Indoor, ball games, yoga, ...). Workouts under a minute or over 600 min (the
+  manual limit; a recording left running) are skipped too.
 - Fall asleep / wake-up time come from `bedtimeStart` / `bedtimeEnd` of `/v1/sleep/export` (above).
 
 ---
@@ -228,8 +239,9 @@ Treat this as a codebase that may go public, even though today it's one user on 
   the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
   the exact Pearson r only in a tooltip).
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
-  warm-up minutes, workout minutes (endurance, strength). Suunto sleep quality (0..1) is a factor already (F8);
-  the other Suunto extras (HRV, recovery, deep/REM, steps) become factors once synced.
+  warm-up minutes, workout minutes (endurance, strength). Suunto extras are factors too (sleep quality
+  F8; deep sleep, REM sleep, sleep heart rate, HRV in sleep and steps F9). They are kept out of the Health table
+  (a separate Suunto view is planned) and out of the lifestyle score. Recovery has no data (see "Suunto").
 - **Lifestyle score** (decided; the full rules and a worked formula are in `README.md`): each factor is
   scaled to 0–1 and combined into one number per day with a fixed weighted average. It is built from the
   inputs only (no performance data), so it is the same for every stat and on every page. It is plotted
@@ -249,7 +261,7 @@ Treat this as a codebase that may go public, even though today it's one user on 
     type is left out, the remaining weights are rescaled to add up to 1 again.
   - A day needs sleep, fall asleep time, wake-up time, coffee and mood, otherwise it has no score.
   - A min-max factor with only one distinct value so far scores 0.5.
-  - Suunto extras are not part of the score until F8/F9 are done.
+  - Suunto extras (sleep quality, deep/REM, HRV, steps, ...) are not part of the score.
 
 ## Suggested layout
 
@@ -276,7 +288,8 @@ sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (pa
 sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord/WorkoutRecord),
                          # parsing.py (typed clock times), validation.py
 sources/suunto/          # adapter package: client.py (HTTP, login, cached session key), totp.py, mapper.py
-                         # (sleep export -> DayRecords), source.py (SuuntoSource, implements DaySource)
+                         # (sleep / activity exports -> DayRecords, workouts -> WorkoutRecords), activities.py (activity
+                         # ids -> endurance / strength), source.py (SuuntoSource, implements DaySource)
 sources/leetify.py       # becomes a package like faceit/ and manual/ when built
                          # (every source gets its own folder)
 analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
@@ -311,8 +324,9 @@ tests/
     The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
     (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.
   - Workouts are two columns (endurance min, strength min) that become one manual workout each. A 0 typed
-    by hand is kept as a 0-minute manual workout (when no total is above 0), so it survives syncs
-    (`workouts.minutes >= 0`, schema v3); only empty cells hand the day back to the sync.
+    by hand is kept as a 0-minute manual workout (when no total is above 0), so it survives syncs that have
+    no workout of that type (`workouts.minutes >= 0`, schema v3); a sync with one replaces it (Suunto wins).
+    Only empty cells hand the day back to the sync.
   - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
