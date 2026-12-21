@@ -21,7 +21,10 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
 - [x] **F6 Day detail**: clicking a day in the chart opens its detail section.
   Done when: matches the wireframe.
 - [ ] **F7 Lifestyle score**: scaling rules, weights, graph.
-  Needs decisions on the open questions in CLAUDE.md.
+  Rules decided (see "Analysis" in `CLAUDE.md`, formulas in `README.md`). To build: scoring module in
+  `analysis/`, "Lifestyle score" entry in the health-metric dropdown, read-only "Day score" column in the
+  Health table (read-only columns moved to the far right), tests for each scaling rule.
+  Done when: the score graphs against every stat and the Health table shows it per day.
 - [ ] **F8 Suunto sleep**: login, TOTP with unit test, cached sleep data, merge rule.
   Done when: Health form pre-fills sleep, manual overrides it.
 - [ ] **F9 Suunto workouts**: activity mapping, merge rule, extra factors (HRV, recovery, ...).

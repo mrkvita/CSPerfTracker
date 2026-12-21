@@ -14,6 +14,43 @@ performance stat, plus one combined lifestyle score.
 - Optional Suunto watch import for sleep and workouts (own account only, off by default)
 - Correlation charts (line or scatter with trendline, Pearson r) and a lifestyle score
 
+## Lifestyle score
+
+One number per day, 0 to 1, that combines the daily factors. It uses only the logged inputs
+(never performance data), so a day has the same score for every stat. Planned (feature F7).
+
+Each factor is scaled to 0..1, then combined with a weighted average:
+
+| Factor | Scaling to 0..1 | Weight |
+|---|---|---|
+| Sleep (h) | 1.0 for 7-9 h; falls linearly to 0 at 4 h; falls gently to 0.5 at 12 h | 0.17 |
+| Fall asleep time | regularity: `max(0, 1 - d / 2 h)`, d = distance from your usual time | 0.17 |
+| Wake-up time | regularity, same formula | 0.17 |
+| Mood (1-5) | `(mood - 1) / 4` | 0.17 |
+| Warm-up (min) | min-max over your history (shortest = 0, longest = 1); empty = 0 min | 0.17 |
+| Coffee | yes = 1, no = 0 (treated as good, fixed) | 0.07 |
+| Endurance (min) | min-max over the days with more than 0 min | 0.04 |
+| Strength (min) | min-max over the days with more than 0 min | 0.04 |
+
+The weights add up to 1: `5 x 0.17 + 0.07 + 2 x 0.04 = 1`.
+
+```
+score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that count that day
+```
+
+- **Usual time** = median of the previous 14 days. A day without a baseline gets no score.
+- **Rest days:** a workout type with 0 minutes is left out of the average, so the other weights are
+  rescaled to add up to 1. Resting does not lower the score.
+- **Required inputs:** sleep, fall asleep time, wake-up time, coffee and mood. A day missing one has
+  no score. An empty warm-up or workout counts as 0 minutes.
+- **Min-max with one distinct value** so far scores 0.5.
+- **Sleep range:** 7 h or more is the AASM/SRS consensus for adults; the 4 h and 12 h ends are chosen
+  by the project, not taken from research. Regular timing predicted lower mortality than sleep
+  duration in a large observational study (UK Biobank); the 14-day window and the 2 h limit are also
+  chosen by the project.
+- Weights are constants in one place and can be changed. Suunto extras (HRV, recovery, ...) are not
+  part of the score yet.
+
 ## Setup
 
 Requires Python 3.11+.

@@ -222,8 +222,25 @@ Treat this as a codebase that may go public, even though today it's one user on 
 - **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
   warm-up minutes, workout minutes (endurance, strength). Suunto extras (HRV, recovery, deep/REM,
   steps) become extra factors once synced.
-- **Lifestyle score**: each factor scaled to 0–1, averaged into one number per day, plotted against
-  the same stat. Scaling rules and weights are open questions.
+- **Lifestyle score** (decided; the full rules and a worked formula are in `README.md`): each factor is
+  scaled to 0–1 and combined into one number per day with a fixed weighted average. It is built from the
+  inputs only (no performance data), so it is the same for every stat and on every page. It is plotted
+  against the selected stat as one more entry in the health-metric dropdown, and the Health table shows it
+  as a read-only "Day score" column.
+  - Sleep (h): 1.0 for 7–9 h, falling linearly to 0 at 4 h, and gently to 0.5 at 12 h (AASM/SRS: 7 h or
+    more, no upper limit; the 4 h and 12 h ends are my picks).
+  - Mood: (mood − 1) / 4. Coffee: yes = 1, no = 0 (fixed as "good", not taken from the data).
+  - Warm-up: min-max over my history, more is better; empty counts as 0 minutes.
+  - Workouts: min-max per type (endurance, strength) over the days with more than 0 minutes of it; a day
+    with 0 minutes of a type leaves that type out of the average (rest days are not punished).
+  - Fall asleep / wake-up time: scored as regularity, 1 minus the distance from my usual time (median of the
+    previous 14 days) divided by 2 h, at least 0. Days without a baseline get no score.
+  - Weights add up to 1: sleep, fall asleep regularity, wake-up regularity, mood, warm-up 0.17 each;
+    coffee 0.07; endurance 0.04; strength 0.04. They live in one constants table. On a day when a workout
+    type is left out, the remaining weights are rescaled to add up to 1 again.
+  - A day needs sleep, fall asleep time, wake-up time, coffee and mood, otherwise it has no score.
+  - A min-max factor with only one distinct value so far scores 0.5.
+  - Suunto extras are not part of the score until F8/F9 are done.
 
 ## Suggested layout
 
@@ -275,7 +292,8 @@ tests/
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
   first, paged; page controls under it), the Save button and fading messages under that.
   Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
-  min). Suunto pre-fills what it can.
+  min). Suunto pre-fills what it can. Date stays first; all read-only columns (Sleep (h), and from F7 on
+  "Day score") sit at the far right.
   - Times are typed as 24-hour text (`8:30`, `830`, `23:15`, `8h30`; see `sources/manual/parsing.py`).
     The date follows from the row's day: wake-up on it, fall asleep the latest earlier moment
     (03:00 + 11:00 on the 15th = 03:00-11:00 that day). Sleep (h) is read-only and fills in after Save.
@@ -324,7 +342,6 @@ tests/
 
 ## Open questions
 
-- How each factor maps to 0–1 for the lifestyle score; weights or not.
 - More workout types beyond endurance / strength, and how Suunto activity types map to them.
 - If it goes public: hosting target, hosted DB choice, auth provider.
 - Whether to record opponent strength per match (five-stacks skew results).
