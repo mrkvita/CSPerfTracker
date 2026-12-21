@@ -183,10 +183,11 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   `workoutKey`. A workout belongs to the local day it started (not the 05:00 gaming day) and its
   minutes are `totalTime` rounded. `sources/suunto/activities.py` holds Suunto's activity ids and the
   one place that decides which count: walking, running, cycling, hiking, swimming, trekking, rowing,
-  skiing, ... → `endurance`; gym, outdoor gym, CrossFit, kettlebell, calisthenics → `strength`.
+  skiing, ... → `endurance`; gym, outdoor gym, Indoor (Suunto's generic indoor mode, my strength
+  sessions), CrossFit, kettlebell, calisthenics → `strength`.
   **Everything else is skipped, never guessed**: the sync message says how many of which activity were
-  not counted (Other 1, Indoor, ball games, yoga, ...). Workouts under a minute or over 600 min (the
-  manual limit; a recording left running) are skipped too.
+  not counted (Other 1-6, ball games, yoga, ...). Workouts under a minute or over 600 min (the
+  manual limit; a recording left running) are skipped too, except hikes and treks, which can last all day.
 - Fall asleep / wake-up time come from `bedtimeStart` / `bedtimeEnd` of `/v1/sleep/export` (above).
 
 ---
