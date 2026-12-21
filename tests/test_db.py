@@ -103,9 +103,9 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
     path = tmp_path / "test.sqlite"
     conn = sqlite3.connect(path)  # a v3 database: the matches table without rounds_won
     conn.executescript(
-        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "").replace(
-            "sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", ""
-        )
+        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "")
+        .replace("sleep_quality  REAL CHECK (sleep_quality BETWEEN 0 AND 1),", "")
+        .replace("ALTER TABLE workouts ADD COLUMN activity TEXT;", "")
         + "PRAGMA user_version = 3;"
     )
     conn.execute(
@@ -124,7 +124,7 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
         assert stored.rounds_won is None  # old rows wait for the next refresh...
         # ...which happens because FACEIT counts as never synced (other sources are left alone)
         assert migrated.sync_state.get_last_sync(USER, "faceit") is None
-        assert migrated.sync_state.get_last_sync(USER, "suunto") is not None
+        assert migrated.sync_state.get_last_sync(USER, "suunto") is None  # (v6 forgets it too)
         migrated.matches.upsert_many(USER, [make_match(rounds_won=13)])
     assert _user_version(path) == schema.SCHEMA_VERSION
 
@@ -134,7 +134,7 @@ def test_v4_database_gets_the_sleep_quality_column(tmp_path: Path) -> None:
     Database(path).close()
     conn = sqlite3.connect(path)
     conn.executescript(
-        "ALTER TABLE days DROP COLUMN sleep_quality;"
+        "ALTER TABLE days DROP COLUMN sleep_quality; ALTER TABLE workouts DROP COLUMN activity;"
         " INSERT INTO days (user_id, day, source) VALUES ('local', '2026-12-01', 'suunto');"
         " PRAGMA user_version = 4;"
     )
@@ -147,6 +147,58 @@ def test_v4_database_gets_the_sleep_quality_column(tmp_path: Path) -> None:
         migrated.days.merge_synced(USER, [DayRecord(day=DAY, sleep_quality=0.62, hrv_avg=60.0)])
         stored = migrated.days.get(USER, DAY)
         assert stored is not None and stored.sleep_quality == 0.62
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_v5_database_loses_the_wrong_heart_rates_and_forgets_the_suunto_sync(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "v5.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(  # what F8 stored: beats per second, and 0.0 HRV for "not measured"
+        "ALTER TABLE workouts DROP COLUMN activity;"
+        "INSERT INTO days (user_id, day, source, sleep_hr_avg, hrv_avg, sleep_quality) VALUES"
+        " ('local', '2026-12-01', 'suunto', 1.1, 0.0, 0.5),"
+        " ('local', '2026-12-02', 'suunto', 1.0, 61.0, 0.6);"
+        " INSERT INTO sync_state VALUES ('local', 'suunto', '2026-12-02T10:00:00Z'),"
+        " ('local', 'faceit', '2026-12-02T10:00:00Z');"
+        " PRAGMA user_version = 5;"
+    )
+    conn.close()
+    with Database(path) as migrated:
+        first = migrated.days.get(USER, date(2026, 12, 1))
+        second = migrated.days.get(USER, date(2026, 12, 2))
+        assert first is not None and second is not None
+        assert (first.sleep_hr_avg, first.hrv_avg, first.sleep_quality) == (None, None, 0.5)
+        assert (second.sleep_hr_avg, second.hrv_avg) == (None, 61.0)  # a real HRV stays
+        assert migrated.sync_state.get_last_sync(USER, "suunto") is None  # re-read in full
+        assert migrated.sync_state.get_last_sync(USER, "faceit") is not None
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_v6_database_gets_the_workout_activity_column_and_forgets_the_suunto_sync(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "v6.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "ALTER TABLE workouts DROP COLUMN activity;"
+        " INSERT INTO workouts (user_id, day, type, minutes, source)"
+        " VALUES ('local', '2026-12-01', 'endurance', 40, 'suunto');"
+        " INSERT INTO sync_state VALUES ('local', 'suunto', '2026-12-02T10:00:00Z'),"
+        " ('local', 'faceit', '2026-12-02T10:00:00Z');"
+        " PRAGMA user_version = 6;"
+    )
+    conn.close()
+    assert "activity" not in _columns(path, "workouts")
+    with Database(path) as migrated:
+        day = date(2026, 12, 1)
+        (old,) = migrated.workouts.list_range(USER, day, day)
+        assert (old.minutes, old.activity) == (40, None)  # kept, until the re-read replaces it
+        assert migrated.sync_state.get_last_sync(USER, "suunto") is None
+        assert migrated.sync_state.get_last_sync(USER, "faceit") is not None
     assert _user_version(path) == schema.SCHEMA_VERSION
 
 
@@ -549,17 +601,56 @@ def test_manual_workouts_replace_the_days_suunto_workouts(db: Database) -> None:
     assert db.workouts.list_range(USER, DAY, DAY) == []
 
 
-def test_sync_never_replaces_manual_workouts(db: Database) -> None:
+def test_sync_keeps_manual_workouts_of_a_type_suunto_has_none_of(db: Database) -> None:
     db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 45)])
-    applied = db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)])
-    assert applied is False
-    assert db.workouts.list_range(USER, DAY, DAY) == [_manual(DAY, "strength", 45)]
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)])
+    assert sorted(db.workouts.list_range(USER, DAY, DAY), key=lambda w: w.type) == [
+        _suunto(DAY, "endurance", 60),
+        _manual(DAY, "strength", 45),
+    ]
+
+
+def test_sync_replaces_manual_workouts_of_the_same_type(db: Database) -> None:
+    db.workouts.save_manual(
+        USER, DAY, [_manual(DAY, "endurance", 30), _manual(DAY, "endurance", 15)]
+    )
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)])
+    assert db.workouts.list_range(USER, DAY, DAY) == [_suunto(DAY, "endurance", 60)]
 
 
 def test_sync_replaces_older_synced_workouts(db: Database) -> None:
-    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 40)])
-    assert db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 55)]) is True
+    db.workouts.merge_synced(
+        USER, DAY, [_suunto(DAY, "endurance", 40), _suunto(DAY, "strength", 20)]
+    )
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 55)])
     assert db.workouts.list_range(USER, DAY, DAY) == [_suunto(DAY, "endurance", 55)]
+
+
+def test_save_manual_replaces_only_the_given_types(db: Database) -> None:
+    run = _activity(DAY, "endurance", "RUNNING", 40)
+    lift = _activity(DAY, "strength", "GYM", 30)
+    yoga = _activity(DAY, "other", "YOGA", 60)
+    db.workouts.merge_synced(USER, DAY, [run, lift, yoga])
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 10)], ["strength"])
+    assert sorted(db.workouts.list_range(USER, DAY, DAY), key=lambda w: w.type) == [
+        run,
+        yoga,
+        _manual(DAY, "strength", 10),
+    ]
+    db.workouts.save_manual(USER, DAY, [], ["strength"])  # cleared: back to the sync
+    assert sorted(w.type for w in db.workouts.list_range(USER, DAY, DAY)) == ["endurance", "other"]
+
+
+def test_save_manual_refuses_workouts_of_another_type(db: Database) -> None:
+    with pytest.raises(ValueError, match="types"):
+        db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 10)], ["strength"])
+
+
+def test_syncing_one_day_leaves_other_days_alone(db: Database) -> None:
+    other = date(2026, 12, 2)
+    db.workouts.save_manual(USER, other, [_manual(other, "endurance", 30)])
+    db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 55)])
+    assert db.workouts.list_range(USER, other, other) == [_manual(other, "endurance", 30)]
 
 
 def test_latest_match_is_chosen_by_instant_not_by_text(db: Database) -> None:
@@ -690,6 +781,77 @@ def test_workouts_must_match_day_and_path(db: Database) -> None:
         db.workouts.save_manual(USER, DAY, [_suunto(DAY, "endurance", 10)])
 
 
+def test_a_workouts_activity_is_stored_and_returned(db: Database) -> None:
+    run = WorkoutRecord(DAY, "endurance", 40, "suunto", "RUNNING")
+    db.workouts.merge_synced(USER, DAY, [run])
+    assert db.workouts.list_range(USER, DAY, DAY) == [run]
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 20)])
+    assert db.workouts.list_range(USER, DAY, DAY)[0].activity is None
+
+
+def _activity(day: date, type_: str, activity: str, minutes: int = 30) -> WorkoutRecord:
+    return WorkoutRecord(day, type_, minutes, "suunto", activity)
+
+
+def test_workouts_that_do_not_count_are_stored_but_not_totalled(db: Database) -> None:
+    db.workouts.merge_synced(
+        USER, DAY, [_activity(DAY, "endurance", "RUNNING", 40), _activity(DAY, "other", "OTHER_1")]
+    )
+    assert len(db.workouts.list_range(USER, DAY, DAY)) == 2  # both are stored
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (40, 0)
+
+
+def test_a_day_with_only_uncounted_workouts_does_not_appear(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "BALLGAMES")])
+    assert db.days.get(USER, DAY) is None
+    assert db.days.list_range(USER, DAY, DAY) == []
+
+
+def test_reclassify_makes_stored_workouts_count_without_a_sync(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "INDOOR", 53)])
+    db.workouts.save_manual("bob", DAY, [_manual(DAY, "strength", 10)])
+    changed = db.workouts.reclassify(USER, lambda name: "strength" if name == "INDOOR" else "other")
+    assert changed == 1
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (0, 53)
+    assert db.workouts.reclassify(USER, lambda name: "strength") == 0  # already so
+
+
+def test_a_synced_workout_that_starts_to_count_replaces_the_manual_one_of_its_type(
+    db: Database,
+) -> None:
+    other_day = date(2026, 12, 2)
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 30)])
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "YOGA", 60)])  # manual is kept
+    db.workouts.save_manual(USER, other_day, [_manual(other_day, "strength", 15)])
+    db.workouts.merge_synced(USER, other_day, [_activity(other_day, "other", "YOGA", 20)])
+    assert db.workouts.reclassify(USER, lambda name: "endurance") == 2
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (60, 0)  # not 90
+    assert db.workouts.list_range(USER, DAY, DAY) == [_activity(DAY, "endurance", "YOGA", 60)]
+    # the other day's manual strength is a different type: it stays
+    kept = db.days.get(USER, other_day)
+    assert kept is not None
+    assert (kept.endurance_min, kept.strength_min) == (20, 15)
+
+
+def test_reclassify_can_stop_counting_an_activity_and_skips_manual_and_other_users(
+    db: Database,
+) -> None:
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "endurance", "WALKING", 30)])
+    db.workouts.merge_synced("bob", DAY, [_activity(DAY, "endurance", "WALKING", 30)])
+    db.workouts.save_manual(USER, date(2026, 12, 2), [_manual(date(2026, 12, 2), "endurance", 20)])
+    assert db.workouts.reclassify(USER, lambda name: "other") == 1
+    assert db.days.get(USER, DAY) is None
+    assert db.days.get("bob", DAY) is not None
+    other = db.days.get(USER, date(2026, 12, 2))
+    assert other is not None and other.endurance_min == 20
+
+
 def test_table_spec_rejects_unsafe_identifiers() -> None:
     with pytest.raises(ValueError, match="Invalid SQL identifier"):
         TableSpec[int](
@@ -745,7 +907,6 @@ def test_zero_minute_workout_is_stored_and_counts_as_logged(db: Database) -> Non
     stored = db.days.get(USER, DAY)
     assert stored is not None
     assert (stored.endurance_min, stored.strength_min) == (0, 0)
-    assert db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)]) is False
 
 
 def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -> None:

@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import UTC
 
 from sources.manual.mapper import exists_locally, sleep_times
-from sources.manual.row import SLEEP_FIELDS, WORKOUT_FIELDS, DayRow
+from sources.manual.row import SLEEP_FIELDS, DayRow
 
 MOOD_RANGE = (1, 5)
 MAX_WARMUP_MIN = 240  # minutes of deathmatch before playing
-MAX_WORKOUT_MIN = 600  # per workout type and day
 MAX_SLEEP_HOURS = 16.0  # longer is almost certainly a typo (e.g. 07:00 typed instead of 19:00)
 
 
@@ -24,6 +23,12 @@ class ManualInputError(ValueError):
 def _range_error(name: str, value: int | None, low: int, high: int) -> str | None:
     if value is not None and not low <= value <= high:
         return f"{name} must be between {low} and {high}"
+    return None
+
+
+def _minimum_error(name: str, value: int | None, low: int) -> str | None:
+    if value is not None and value < low:
+        return f"{name} must be at least {low}"
     return None
 
 
@@ -58,10 +63,11 @@ def validate(row: DayRow, changed: frozenset[str]) -> list[str]:
         errors.append(_range_error("Mood", row.mood, *MOOD_RANGE))
     if "warmup_min" in changed:
         errors.append(_range_error("Warm-up minutes", row.warmup_min, 0, MAX_WARMUP_MIN))
-    if changed & set(WORKOUT_FIELDS):
-        # both totals: saving replaces the day's workouts, so the unchanged one is saved too
-        errors.append(_range_error("Endurance minutes", row.endurance_min, 0, MAX_WORKOUT_MIN))
-        errors.append(_range_error("Strength minutes", row.strength_min, 0, MAX_WORKOUT_MIN))
+    # (no upper limit: a long day on foot is real, and Suunto's workouts have none either)
+    if "endurance_min" in changed:
+        errors.append(_minimum_error("Endurance minutes", row.endurance_min, 0))
+    if "strength_min" in changed:
+        errors.append(_minimum_error("Strength minutes", row.strength_min, 0))
     if changed & set(SLEEP_FIELDS):
         errors.extend(_sleep_errors(row))
     return [f"{row.day.isoformat()}: {e}" for e in errors if e is not None]

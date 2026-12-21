@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sources.suunto.mapper import parse_sleep_days
+from sources.suunto.mapper import parse_sleep_days, parse_step_days, parse_workouts
 
 PRAGUE = ZoneInfo("Europe/Prague")
 
@@ -16,8 +16,8 @@ def sleep(start: str, end: str, duration_min: float, **extra: Any) -> dict[str, 
         "bedtimeStart": start,
         "bedtimeEnd": end,
         "duration": duration_min * 60,
-        "hrAvg": 52.04,
-        "hrMin": 44.0,
+        "hrAvg": 0.8673,  # beats per second, as Suunto sends it
+        "hrMin": 0.7333,
         "deepSleepDuration": 90 * 60.0,
         "lightSleepDuration": 240 * 60.0,
         "remSleepDuration": 100 * 60.0,
@@ -127,3 +127,144 @@ def test_nonsense_stage_values_become_none() -> None:
     [day] = parse_sleep_days([entry])
     assert (day.deep_sleep_min, day.rem_sleep_min, day.hrv_avg) == (None, None, None)
     assert day.sleep_quality is None
+
+
+def test_hrv_of_zero_means_not_measured() -> None:
+    entry = sleep("2026-12-20T23:30:00+01:00", "2026-12-21T07:30:00+01:00", 450, avgHrv=0.0)
+    [day] = parse_sleep_days([entry])
+    assert day.hrv_avg is None
+
+
+def test_heart_rate_is_converted_from_beats_per_second() -> None:
+    entry = sleep("2026-12-20T23:30:00+01:00", "2026-12-21T07:30:00+01:00", 450, hrAvg=1.05)
+    [day] = parse_sleep_days([entry])
+    assert day.sleep_hr_avg == 63.0
+    for bad in (0, -1, "fast"):
+        entry["entryData"]["hrAvg"] = bad
+        assert parse_sleep_days([entry])[0].sleep_hr_avg is None
+
+
+# -- steps ---------------------------------------------------------------------------------
+
+
+def bucket(timestamp: str, steps: object) -> dict[str, Any]:
+    return {"timestamp": timestamp, "entryData": {"hr": 1.2, "stepCount": steps}}
+
+
+def test_steps_are_summed_per_local_day() -> None:
+    entries = [
+        bucket("2026-12-19T23:50:00.000+01:00", 40),
+        bucket("2026-12-20T00:00:00.000+01:00", 10),
+        bucket("2026-12-20T08:10:00.000+01:00", 1500),
+        bucket("2026-12-20T22:50:00.000Z", 5),  # 23:50 in Prague, still the 20th
+    ]
+    days = parse_step_days(entries)
+    assert [(d.day, d.steps, d.source) for d in days] == [
+        (date(2026, 12, 19), 40, "suunto"),
+        (date(2026, 12, 20), 1515, "suunto"),
+    ]
+
+
+def test_a_bucket_seen_twice_counts_once() -> None:
+    entry = bucket("2026-12-20T08:10:00.000+01:00", 100)
+    [day] = parse_step_days([entry, entry])
+    assert day.steps == 100
+
+
+def test_days_from_the_cutoff_on_are_left_out_of_the_steps() -> None:
+    entries = [
+        bucket("2026-12-20T08:10:00.000+01:00", 100),
+        bucket("2026-12-21T08:10:00.000+01:00", 7),
+    ]
+    assert [d.day for d in parse_step_days(entries, before=date(2026, 12, 21))] == [
+        date(2026, 12, 20)
+    ]
+
+
+def test_bad_step_entries_are_skipped() -> None:
+    bad: list[Any] = [
+        {},
+        {"timestamp": "2026-12-20T08:10:00+01:00"},
+        bucket("2026-12-20T08:10:00+01:00", "many"),
+        bucket("2026-12-20T08:10:00+01:00", -4),
+        bucket("2026-12-20T08:10:00+01:00", float("nan")),
+        bucket("2026-12-20T08:10:00+01:00", True),
+        bucket("nope", 10),
+        bucket("2026-12-20T08:10:00", 10),  # naive time
+    ]
+    assert parse_step_days(bad) == []
+
+
+# -- workouts ------------------------------------------------------------------------------
+
+# 2026-12-20 18:00 Prague
+START_MS = int(datetime(2026, 12, 20, 18, 0, tzinfo=PRAGUE).timestamp() * 1000)
+
+
+def workout(activity: object, seconds: object = 2400.0, **extra: Any) -> dict[str, Any]:
+    return {
+        "activityId": activity,
+        "startTime": START_MS,
+        "totalTime": seconds,
+        "workoutKey": f"k{activity}-{seconds}",
+        **extra,
+    }
+
+
+def test_workouts_become_endurance_or_strength_records() -> None:
+    result = parse_workouts([workout(23, 3000.0), workout(1, 1799.0), workout(11, 5400.0)])
+    assert [(w.day, w.type, w.minutes, w.source, w.activity) for w in result.workouts] == [
+        (date(2026, 12, 20), "strength", 50, "suunto", "GYM"),
+        (date(2026, 12, 20), "endurance", 30, "suunto", "RUNNING"),
+        (date(2026, 12, 20), "endurance", 90, "suunto", "HIKING"),
+    ]
+    assert not result.not_counted
+
+
+def test_a_workout_belongs_to_the_local_day_it_started() -> None:
+    late = int(datetime(2026, 12, 20, 23, 30, tzinfo=PRAGUE).timestamp() * 1000)  # 22:30 UTC
+    early = int(datetime(2026, 12, 21, 0, 15, tzinfo=PRAGUE).timestamp() * 1000)
+    result = parse_workouts([workout(1, startTime=late), workout(2, startTime=early)])
+    assert [w.day for w in result.workouts] == [date(2026, 12, 20), date(2026, 12, 21)]
+
+
+def test_every_workout_is_kept_and_those_that_do_not_count_are_typed_other() -> None:
+    result = parse_workouts([workout(4), workout(4, 600.0), workout(19), workout(999)])
+    assert [(w.type, w.activity) for w in result.workouts] == [
+        ("other", "OTHER_1"),
+        ("other", "OTHER_1"),
+        ("other", "BALLGAMES"),
+        ("other", "ACTIVITY_999"),
+    ]
+    assert dict(result.not_counted) == {"Other 1": 2, "Ballgames": 1, "Activity 999": 1}
+
+
+def test_no_workout_is_dropped_for_its_length() -> None:
+    result = parse_workouts([workout(1, 29.0), workout(1, 846 * 60.0), workout(23, 700 * 60.0)])
+    assert [(w.type, w.minutes) for w in result.workouts] == [
+        ("endurance", 0),
+        ("endurance", 846),
+        ("strength", 700),
+    ]
+
+
+def test_a_workout_seen_twice_counts_once() -> None:
+    item = workout(1)
+    assert len(parse_workouts([item, item]).workouts) == 1
+
+
+def test_bad_workouts_are_dropped() -> None:
+    bad: list[Any] = [
+        {},
+        workout("1"),
+        workout(True),
+        workout(1, float("nan")),
+        workout(1, "long"),
+        workout(1, -60.0),
+        workout(1, startTime="yesterday"),
+        workout(1, startTime=-5),
+        workout(1, startTime=float("inf")),
+        workout(1, startTime=1e30),
+    ]
+    result = parse_workouts(bad)
+    assert result.workouts == [] and not result.not_counted

@@ -276,8 +276,26 @@ def test_failed_fetch_changes_nothing_and_can_be_repeated(db: Database) -> None:
 
 def test_synced_workouts_are_stored_per_day(db: Database) -> None:
     workout = WorkoutRecord(SLEEP_DAY, "endurance", 40, "suunto")
-    sync_days(db, FakeDaySource([night()], [workout]), "suunto", USER, NOW)
+    result = sync_days(db, FakeDaySource([night()], [workout]), "suunto", USER, NOW)
     assert db.workouts.list_range(USER, SLEEP_DAY, SLEEP_DAY) == [workout]
+    assert result.workouts == 1
+
+
+def test_synced_workouts_replace_manual_ones_of_the_same_type_only(db: Database) -> None:
+    db.workouts.save_manual(
+        USER,
+        SLEEP_DAY,
+        [
+            WorkoutRecord(SLEEP_DAY, "endurance", 10, "manual"),
+            WorkoutRecord(SLEEP_DAY, "strength", 25, "manual"),
+        ],
+    )
+    synced = WorkoutRecord(SLEEP_DAY, "endurance", 40, "suunto")
+    sync_days(db, FakeDaySource([night()], [synced]), "suunto", USER, NOW)
+    assert db.workouts.list_range(USER, SLEEP_DAY, SLEEP_DAY) == [
+        WorkoutRecord(SLEEP_DAY, "strength", 25, "manual"),
+        synced,
+    ]
 
 
 class WindowedDaySource(FakeDaySource):
@@ -299,6 +317,14 @@ def test_a_cleared_day_is_refilled_even_when_it_is_older_than_the_window(db: Dat
     refilled = db.days.get(USER, old)
     assert refilled is not None and refilled.bedtime is not None
     assert source.since[-1] is not None and source.since[-1].date() == old
+
+
+def test_days_with_steps_but_no_sleep_do_not_widen_the_window(db: Database) -> None:
+    steps_only = DayRecord(day=date(2026, 11, 2), steps=4000, source="suunto")
+    source = WindowedDaySource([steps_only, night()])
+    sync_days(db, source, "suunto", USER, NOW)
+    sync_days(db, source, "suunto", USER, NOW + timedelta(days=1))
+    assert source.since[-1] == NOW - DAY_SYNC_OVERLAP  # not reaching back to Nov 2
 
 
 def test_days_before_the_first_suunto_day_do_not_widen_the_window(db: Database) -> None:

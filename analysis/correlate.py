@@ -120,6 +120,11 @@ FACTORS: tuple[Factor, ...] = (
     Factor("Endurance (min)", "more endurance training", lambda d: d.endurance_min),
     Factor("Strength (min)", "more strength training", lambda d: d.strength_min),
     Factor("Sleep quality (Suunto, 0-1)", "better sleep quality", lambda d: d.sleep_quality),
+    Factor("Deep sleep (min)", "more deep sleep", lambda d: d.deep_sleep_min),
+    Factor("REM sleep (min)", "more REM sleep", lambda d: d.rem_sleep_min),
+    Factor("Sleep heart rate (bpm)", "a higher heart rate in sleep", lambda d: d.sleep_hr_avg),
+    Factor("HRV in sleep (ms)", "a higher HRV in sleep", lambda d: d.hrv_avg),
+    Factor("Steps", "more steps", lambda d: d.steps),
 )
 
 

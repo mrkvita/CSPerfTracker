@@ -60,7 +60,7 @@ def test_missing_values_are_left_out_not_counted_as_zero() -> None:
         assert factor_vs_stat([day(1)], stat, factor(label)).empty
 
 
-def test_every_manual_factor_reads_its_day_field() -> None:
+def test_every_factor_reads_its_day_field() -> None:
     record = DayRecord(
         day=date(2026, 12, 1),
         bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
@@ -72,6 +72,11 @@ def test_every_manual_factor_reads_its_day_field() -> None:
         endurance_min=45,
         strength_min=0,
         sleep_quality=0.62,
+        deep_sleep_min=95.0,
+        rem_sleep_min=110.5,
+        sleep_hr_avg=52.0,
+        hrv_avg=61.3,
+        steps=8400,
     )
     values = {f.label: f.value(record) for f in FACTORS}
     assert values == {
@@ -84,6 +89,11 @@ def test_every_manual_factor_reads_its_day_field() -> None:
         "Endurance (min)": 45,
         "Strength (min)": 0,
         "Sleep quality (Suunto, 0-1)": 0.62,
+        "Deep sleep (min)": 95.0,
+        "REM sleep (min)": 110.5,
+        "Sleep heart rate (bpm)": 52.0,
+        "HRV in sleep (ms)": 61.3,
+        "Steps": 8400,
     }
 
 

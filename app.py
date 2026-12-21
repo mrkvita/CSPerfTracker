@@ -15,6 +15,7 @@ from core.runtime import get_database, get_settings
 from core.theme import apply_theme
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
 from sources.suunto import SuuntoClient, SuuntoError, SuuntoSource
+from sources.suunto.activities import classify
 from sources.suunto.totp import TotpConstants
 
 FACEIT = "faceit"
@@ -40,7 +41,7 @@ def refresh_faceit() -> None:
 
 
 def sync_suunto(full: bool = False) -> None:
-    """Sidebar button action: pull sleep from Suunto (at most once a day) into the health log.
+    """Sidebar button action: pull sleep, steps and workouts from Suunto (at most once a day).
 
     `full` re-reads the whole history and ignores the daily limit.
     """
@@ -58,9 +59,10 @@ def sync_suunto(full: bool = False) -> None:
                 session_file=settings.db_path.parent / "suunto_session.json",
             ) as client,
         ):
+            source = SuuntoSource(client)
             result = sync_days(
                 get_database(),
-                SuuntoSource(client),
+                source,
                 SUUNTO,
                 settings.user_id,
                 datetime.now(UTC),
@@ -75,11 +77,17 @@ def sync_suunto(full: bool = False) -> None:
                 f"Suunto was synced recently. Next sync possible {until:%Y-%m-%d %H:%M}."
             )
         else:
-            st.sidebar.success(f"{result.days} days from Suunto.")
+            st.sidebar.success(f"{result.days} days and {result.workouts} workouts from Suunto.")
+            if source.uncounted_workouts:
+                skipped = ", ".join(f"{n}× {name}" for name, n in source.uncounted_workouts.items())
+                # names are ours (the activity enum), not text from Suunto
+                st.sidebar.info(f"Saved, but not counted as endurance or strength: {skipped}.")
 
 
 st.set_page_config(page_title="CS2 performance tracker", layout="wide")
 get_database()  # shared setup: DB is ready before any page runs
+# which synced activities count is decided in code: stored workouts are re-sorted on every run
+get_database().workouts.reclassify(get_settings().user_id, classify)
 apply_theme()
 
 with st.sidebar:

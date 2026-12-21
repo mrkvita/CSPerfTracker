@@ -11,7 +11,7 @@ import pytest
 import requests
 
 from sources.suunto import SuuntoClient, SuuntoError
-from sources.suunto.client import LOGIN_URL, parse_ndjson
+from sources.suunto.client import LOGIN_URL, WORKOUTS_PAGE_SIZE, parse_ndjson
 from sources.suunto.totp import TotpConstants, generate_xtotp
 
 EMAIL = "me@example.com"
@@ -184,3 +184,54 @@ def test_secrets_are_not_in_the_error_of_a_malformed_line() -> None:
     with pytest.raises(SuuntoError) as error:
         parse_ndjson(f'{{"p": "{PASSWORD}"')
     assert PASSWORD not in str(error.value)
+
+
+def workouts_page(count: int) -> requests.Response:
+    items = [{"activityId": 1, "startTime": 1, "totalTime": 60.0} for _ in range(count)]
+    return response(json_body={"error": None, "payload": items, "metadata": {}})
+
+
+def test_workouts_are_read_page_by_page_until_a_short_page(tmp_path: Path) -> None:
+    session = FakeSession(
+        login_ok(),
+        workouts_page(WORKOUTS_PAGE_SIZE),
+        workouts_page(WORKOUTS_PAGE_SIZE),
+        workouts_page(3),
+    )
+    found = make_client(session, tmp_path).get_workouts(7)
+    assert len(found) == 2 * WORKOUTS_PAGE_SIZE + 3
+    pages = session.calls[1:]
+    assert [c["url"] for c in pages] == ["https://api.sports-tracker.com/apiserver/v1/workouts"] * 3
+    assert [c["params"] for c in pages] == [
+        {"limit": WORKOUTS_PAGE_SIZE, "offset": 0, "since": 7},
+        {"limit": WORKOUTS_PAGE_SIZE, "offset": WORKOUTS_PAGE_SIZE, "since": 7},
+        {"limit": WORKOUTS_PAGE_SIZE, "offset": 2 * WORKOUTS_PAGE_SIZE, "since": 7},
+    ]
+    assert pages[0]["headers"]["sttauthorization"] == "KEY1"
+    assert pages[0]["headers"]["x-totp"] == generate_xtotp(EMAIL, CONSTANTS, NOW_MS)
+
+
+def test_no_workouts_is_an_empty_list(tmp_path: Path) -> None:
+    assert make_client(FakeSession(login_ok(), workouts_page(0)), tmp_path).get_workouts() == []
+
+
+@pytest.mark.parametrize(
+    "body", ["not json", json.dumps([1]), json.dumps({"payload": "x"}), json.dumps({})]
+)
+def test_workouts_in_an_unexpected_shape_are_an_error(tmp_path: Path, body: str) -> None:
+    session = FakeSession(login_ok(), response(body=body))
+    with pytest.raises(SuuntoError, match="workouts"):
+        make_client(session, tmp_path).get_workouts()
+
+
+def test_the_first_workouts_page_is_dumped_when_a_cache_dir_is_given(tmp_path: Path) -> None:
+    session = FakeSession(login_ok(), workouts_page(2))
+    make_client(session, tmp_path, cache_dir=True).get_workouts()
+    assert json.loads((tmp_path / "raw" / "workouts.json").read_text())["payload"]
+
+
+def test_activity_export_uses_the_wellness_host(tmp_path: Path) -> None:
+    session = FakeSession(login_ok(), response(body=NDJSON))
+    make_client(session, tmp_path).get_activity_export(9)
+    assert session.calls[1]["url"] == "https://247.sports-tracker.com/v1/activity/export"
+    assert session.calls[1]["params"] == {"since": 9}

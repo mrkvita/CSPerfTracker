@@ -1,6 +1,7 @@
 """Health page (wireframe p.1): where health data is entered.
 
-Summary cards over all days, then an editable table, one row per day (newest first), columns:
+Summary cards over the days on the page shown, then an editable table, one row per day
+(newest first), columns:
 fall asleep | wake-up | coffee | workouts (endurance, strength) | mood | warm-up | sleep duration
 | day score (the last two are read-only)
 Suunto fills sleep + workouts when synced; every cell stays editable by hand. The table is paged
@@ -19,6 +20,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+from analysis.format import duration_text
 from analysis.lifestyle import lifestyle_scores
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
@@ -169,7 +171,7 @@ CARDS_PER_ROW = 3
 def _show_summary(
     rows: list[DayRow], stored_sleep: dict[date, float | None], day_scores: dict[date, float]
 ) -> None:
-    """Metric cards over all the days given (not just the page on screen)."""
+    """Metric cards over the given days (the page on screen)."""
     logged = sum(1 for r in rows if r != DayRow(day=r.day))
     sleeps = [h for h in stored_sleep.values() if h is not None]
     moods = [r.mood for r in rows if r.mood in MOOD_OPTIONS]  # (stray values stay out of the mean)
@@ -194,7 +196,7 @@ def _show_summary(
             "–" if avg_mood is None else MOOD_OPTIONS[avg_mood],
         ),
         ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
-        ("workout", "Workout time", f"{workout_min} min"),
+        ("workout", "Workout time", duration_text(workout_min)),
         ("score", "Avg day score", "–" if avg_score is None else f"{avg_score:.2f}"),
     ]
     for start in range(0, len(cards), CARDS_PER_ROW):  # rows of three, so the cards don't squash
@@ -264,7 +266,7 @@ all_rows = build_rows(stored_days, first_day, today)
 stored_sleep = {d.day: d.sleep_hours for d in stored_days}
 stored_quality = {d.day: d.sleep_quality for d in stored_days}
 day_scores = lifestyle_scores(stored_days)
-_show_summary(all_rows, stored_sleep, day_scores)
+summary = st.container()  # filled below, once the page (and so the days it covers) is known
 
 with st.container(border=True, key="daily-log"):
     title_column, size_label, size_column, hide_column = st.columns(
@@ -297,6 +299,13 @@ with st.container(border=True, key="daily-log"):
     page = min(max(1, st.session_state.get("health_page", 1)), pages)
     st.session_state["health_page"] = page  # (clamped: the size or the filter may have shrunk it)
     original = visible[(page - 1) * size : page * size]
+    with summary:  # the cards cover the days of this page, so they follow "Days per page"
+        on_page = {r.day for r in original}
+        _show_summary(
+            original,
+            {day: hours for day, hours in stored_sleep.items() if day in on_page},
+            {day: score for day, score in day_scores.items() if day in on_page},
+        )
 
     shown = _to_frame(
         original,
@@ -350,10 +359,10 @@ with st.container(border=True, key="daily-log"):
                     width="small",
                 ),
                 "Endurance (min)": st.column_config.NumberColumn(
-                    "Endurance (min)", min_value=0, max_value=600, step=1
+                    "Endurance (min)", min_value=0, step=1
                 ),
                 "Strength (min)": st.column_config.NumberColumn(
-                    "Strength (min)", min_value=0, max_value=600, step=1
+                    "Strength (min)", min_value=0, step=1
                 ),
                 "Mood": st.column_config.SelectboxColumn(
                     "Mood",

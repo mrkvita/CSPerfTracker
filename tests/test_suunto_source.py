@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from core.db import Database
+from core.models import WorkoutRecord
 from core.refresh import sync_days
 from sources.base import DaySource
 from sources.suunto import SuuntoSource
@@ -24,17 +25,37 @@ ENTRY = {
 
 
 class FakeClient:
-    def __init__(self, entries: list[Mapping[str, Any]]) -> None:
+    def __init__(
+        self,
+        entries: list[Mapping[str, Any]],
+        activity: list[Mapping[str, Any]] | None = None,
+        workouts: list[Mapping[str, Any]] | None = None,
+    ) -> None:
         self.entries = entries
+        self.activity = activity or []
+        self.workouts = workouts or []
         self.since_ms: list[int] = []
+        self.activity_since_ms: list[int] = []
+        self.workouts_since_ms: list[int] = []
 
     def get_sleep_export(self, since_ms: int = 0) -> list[Mapping[str, Any]]:
         self.since_ms.append(since_ms)
         return self.entries
 
+    def get_activity_export(self, since_ms: int = 0) -> list[Mapping[str, Any]]:
+        self.activity_since_ms.append(since_ms)
+        return self.activity
+
+    def get_workouts(self, since_ms: int = 0) -> list[Mapping[str, Any]]:
+        self.workouts_since_ms.append(since_ms)
+        return self.workouts
+
+
+TODAY = date(2026, 12, 22)
+
 
 def make_source(client: FakeClient) -> SuuntoSource:
-    return SuuntoSource(client)  # type: ignore[arg-type]
+    return SuuntoSource(client, today=lambda: TODAY)  # type: ignore[arg-type]
 
 
 def test_is_a_day_source() -> None:
@@ -47,14 +68,16 @@ def test_everything_is_requested_without_since() -> None:
     days, workouts = make_source(client).fetch_days(None)
     assert client.since_ms == [0]
     assert [(d.day, d.sleep_quality) for d in days] == [(date(2026, 12, 21), 0.7)]
-    assert workouts == []  # workouts come with F9
+    assert workouts == []
+    assert client.activity_since_ms == client.workouts_since_ms == [0]
 
 
 def test_the_export_is_asked_from_the_start_of_the_previous_day() -> None:
     client = FakeClient([])
     make_source(client).fetch_days(datetime(2026, 12, 10, 10, 0, tzinfo=UTC))  # 11:00 in Prague
     # Dec 9 00:00 Prague = Dec 8 23:00 UTC
-    assert client.since_ms == [int(datetime(2026, 12, 8, 23, 0, tzinfo=UTC).timestamp() * 1000)]
+    expected = int(datetime(2026, 12, 8, 23, 0, tzinfo=UTC).timestamp() * 1000)
+    assert client.since_ms == client.activity_since_ms == client.workouts_since_ms == [expected]
 
 
 def test_days_before_the_since_day_are_dropped() -> None:
@@ -104,3 +127,87 @@ def test_an_afternoon_sleep_does_not_replace_the_night_on_the_window_edge(
         stored = db.days.get("local", date(2026, 12, 10))
     assert stored is not None
     assert (stored.sleep_hours, stored.sleep_quality) == (8.0, 0.9)
+
+
+def step_bucket(timestamp: str, steps: int) -> dict[str, Any]:
+    return {"timestamp": timestamp, "entryData": {"hr": 1.2, "stepCount": steps}}
+
+
+def test_steps_are_added_to_the_sleep_of_their_day_and_today_is_left_out() -> None:
+    client = FakeClient(
+        [ENTRY],
+        activity=[
+            step_bucket("2026-12-21T08:00:00+01:00", 3000),
+            step_bucket("2026-12-21T18:00:00+01:00", 4000),
+            step_bucket("2026-12-22T08:00:00+01:00", 200),  # today: not over yet
+        ],
+    )
+    days, _ = make_source(client).fetch_days(None)
+    assert [(d.day, d.steps, d.sleep_quality) for d in days] == [(date(2026, 12, 21), 7000, 0.7)]
+
+
+def test_a_day_with_steps_but_no_sleep_is_still_returned() -> None:
+    client = FakeClient([ENTRY], activity=[step_bucket("2026-12-19T08:00:00+01:00", 900)])
+    days, _ = make_source(client).fetch_days(None)
+    assert [(d.day, d.steps, d.bedtime) for d in days] == [
+        (date(2026, 12, 19), 900, None),
+        (date(2026, 12, 21), None, days[1].bedtime),
+    ]
+
+
+def workout_item(activity: int, start: datetime, seconds: float) -> dict[str, Any]:
+    return {
+        "activityId": activity,
+        "startTime": int(start.timestamp() * 1000),
+        "totalTime": seconds,
+        "workoutKey": f"{activity}-{start.isoformat()}",
+    }
+
+
+def test_all_workouts_come_with_the_days_and_the_uncounted_ones_are_remembered() -> None:
+    client = FakeClient(
+        [],
+        workouts=[
+            workout_item(23, datetime(2026, 12, 20, 17, 0, tzinfo=UTC), 3000.0),
+            workout_item(4, datetime(2026, 12, 20, 18, 0, tzinfo=UTC), 3000.0),
+        ],
+    )
+    source = make_source(client)
+    _, workouts = source.fetch_days(None)
+    assert [(w.day, w.type, w.minutes, w.activity) for w in workouts] == [
+        (date(2026, 12, 20), "strength", 50, "GYM"),
+        (date(2026, 12, 20), "other", 50, "OTHER_1"),
+    ]
+    assert dict(source.uncounted_workouts) == {"Other 1": 1}
+
+
+def test_workouts_before_the_since_day_are_dropped() -> None:
+    client = FakeClient(
+        [],
+        workouts=[
+            workout_item(1, datetime(2026, 12, 9, 17, 0, tzinfo=UTC), 1800.0),
+            workout_item(1, datetime(2026, 12, 10, 17, 0, tzinfo=UTC), 1800.0),
+        ],
+    )
+    _, workouts = make_source(client).fetch_days(datetime(2026, 12, 10, 10, 0, tzinfo=UTC))
+    assert [w.day for w in workouts] == [date(2026, 12, 10)]
+
+
+def test_a_sync_stores_sleep_steps_and_workouts_and_suunto_wins_over_manual(
+    tmp_path: Path,
+) -> None:
+    client = FakeClient(
+        [ENTRY],
+        activity=[step_bucket("2026-12-20T09:00:00+01:00", 1234)],
+        workouts=[workout_item(1, datetime(2026, 12, 20, 17, 0, tzinfo=UTC), 2700.0)],
+    )
+    day = date(2026, 12, 20)
+    with Database(tmp_path / "t.sqlite") as db:
+        db.workouts.save_manual("local", day, [WorkoutRecord(day, "endurance", 10, "manual")])
+        result = sync_days(
+            db, make_source(client), "suunto", "local", datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
+        )
+        stored = db.days.get("local", day)
+    assert (result.days, result.workouts) == (2, 1)
+    assert stored is not None
+    assert (stored.steps, stored.endurance_min, stored.source) == (1234, 45, "suunto")

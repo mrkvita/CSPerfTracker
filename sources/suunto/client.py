@@ -26,6 +26,9 @@ from sources.suunto.totp import TotpConstants, generate_xtotp
 
 LOGIN_URL = "https://api.sports-tracker.com/apiserver/v1/login2"
 WELLNESS_URL = "https://247.sports-tracker.com"
+API_URL = "https://api.sports-tracker.com/apiserver"
+WORKOUTS_PAGE_SIZE = 100
+MAX_WORKOUT_PAGES = 200  # a runaway loop guard: 20 000 workouts is far beyond any real account
 USER_AGENT = "CSPerfTracker/0.1"  # generic on purpose: no personal details in outbound headers
 REQUEST_TIMEOUT_S = 30
 MIN_REQUEST_INTERVAL_S = 1.0  # outbound rate limit
@@ -92,26 +95,50 @@ class SuuntoClient:
         """`/v1/sleep/export` entries since `since_ms` (0 = everything), oldest first as sent."""
         return self.get_wellness("sleep", since_ms)
 
+    def get_activity_export(self, since_ms: int = 0) -> list[Mapping[str, Any]]:
+        """`/v1/activity/export` entries (one per 10 minutes, with `stepCount`) since `since_ms`."""
+        return self.get_wellness("activity", since_ms)
+
     def get_wellness(self, name: str, since_ms: int = 0) -> list[Mapping[str, Any]]:
         """`/v1/<name>/export` as a list of `{"timestamp": ..., "entryData": {...}}` lines."""
-        text = self._request_wellness(f"/v1/{name}/export", since_ms)
+        text = self._get(f"{WELLNESS_URL}/v1/{name}/export", {"since": since_ms})
         self._dump_raw(name, text)
         return parse_ndjson(text)
 
+    def get_workouts(self, since_ms: int = 0) -> list[Mapping[str, Any]]:
+        """`/apiserver/v1/workouts` since `since_ms` (0 = everything), read page by page."""
+        found: list[Mapping[str, Any]] = []
+        for page in range(MAX_WORKOUT_PAGES):
+            text = self._get(
+                f"{API_URL}/v1/workouts",
+                {
+                    "limit": WORKOUTS_PAGE_SIZE,
+                    "offset": page * WORKOUTS_PAGE_SIZE,
+                    "since": since_ms,
+                },
+            )
+            if page == 0:
+                self._dump_raw("workouts", text, extension="json")
+            batch = parse_workouts_page(text)
+            found.extend(batch)
+            if len(batch) < WORKOUTS_PAGE_SIZE:
+                break
+        return found
+
     # -- session -------------------------------------------------------------------------
 
-    def _request_wellness(self, path: str, since_ms: int) -> str:
+    def _get(self, url: str, params: Mapping[str, int]) -> str:
         for attempt in range(2):
             key = self._session_key or self._login()
             response = self._send(
                 "GET",
-                WELLNESS_URL + path,
+                url,
                 headers={
                     "accept": "*/*",
                     "sttauthorization": key,
                     "x-totp": generate_xtotp(self._email, self._constants, self._now_ms()),
                 },
-                params={"since": since_ms},
+                params=params,
             )
             if response.status_code in (401, 403):
                 self._forget_session_key()  # expired or revoked: log in again, once
@@ -207,11 +234,11 @@ class SuuntoClient:
         if self._session_file is not None:
             self._session_file.unlink(missing_ok=True)
 
-    def _dump_raw(self, name: str, text: str) -> None:
+    def _dump_raw(self, name: str, text: str, extension: str = "ndjson") -> None:
         if self._raw_cache_dir is None:
             return
         self._raw_cache_dir.mkdir(parents=True, exist_ok=True)
-        (self._raw_cache_dir / f"{name}.ndjson").write_text(text, encoding="utf-8")
+        (self._raw_cache_dir / f"{name}.{extension}").write_text(text, encoding="utf-8")
 
 
 def parse_ndjson(text: str) -> list[Mapping[str, Any]]:
@@ -228,3 +255,15 @@ def parse_ndjson(text: str) -> list[Mapping[str, Any]]:
             raise SuuntoError("Suunto returned an unexpected line.")
         entries.append(entry)
     return entries
+
+
+def parse_workouts_page(text: str) -> list[Mapping[str, Any]]:
+    """The workouts of one page of `/v1/workouts`: JSON with the list under `payload`."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        raise SuuntoError("Suunto returned workouts that are not JSON.") from None
+    payload = body.get("payload") if isinstance(body, Mapping) else None
+    if not isinstance(payload, list):
+        raise SuuntoError("Suunto returned workouts in an unexpected shape.")
+    return [item for item in payload if isinstance(item, Mapping)]

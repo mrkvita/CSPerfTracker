@@ -21,6 +21,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime
 
+from core.db.facades.workout_facade import COUNTED_TYPES
 from core.db.repository import Repository, TableSpec
 from core.db.timestamps import date_bounds, from_db, require_aware, to_db
 from core.models import DayRecord, WorkoutRecord
@@ -106,6 +107,13 @@ def _with_workout_totals(record: DayRecord, workouts: Sequence[WorkoutRecord]) -
         endurance_min=sum(w.minutes for w in workouts if w.type == "endurance"),
         strength_min=sum(w.minutes for w in workouts if w.type == "strength"),
     )
+
+
+def _counted(workouts: Sequence[WorkoutRecord]) -> list[WorkoutRecord]:
+    """The workouts that count: stored ones of another type (e.g. an unclassified activity) are
+    kept in the database but are neither totalled nor make a day appear.
+    """
+    return [w for w in workouts if w.type in COUNTED_TYPES]
 
 
 def _workout_only_day(day: date, workouts: Sequence[WorkoutRecord]) -> DayRecord:
@@ -213,7 +221,7 @@ class DayFacade:
         """The day with workout totals filled in, or None if it has neither a row nor workouts."""
         with self._repo.transaction():  # one consistent snapshot of both tables
             stored = self._repo.get(user_id, day.isoformat())
-            workouts = self._workouts.select(user_id, value_range=date_bounds(day, day))
+            workouts = _counted(self._workouts.select(user_id, value_range=date_bounds(day, day)))
         if stored is None and not workouts:
             return None
         record = _workout_only_day(day, workouts) if stored is None else stored.record
@@ -224,7 +232,7 @@ class DayFacade:
         bounds = date_bounds(start, end)
         with self._repo.transaction():  # one consistent snapshot of both tables
             rows = {s.record.day: s.record for s in self._repo.select(user_id, value_range=bounds)}
-            workouts = self._workouts.select(user_id, value_range=bounds)
+            workouts = _counted(self._workouts.select(user_id, value_range=bounds))
         by_day: dict[date, list[WorkoutRecord]] = {}
         for workout in workouts:
             by_day.setdefault(workout.day, []).append(workout)

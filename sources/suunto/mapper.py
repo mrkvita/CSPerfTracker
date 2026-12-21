@@ -1,4 +1,4 @@
-"""Suunto's sleep export (their JSON) -> our `DayRecord`s.
+"""Suunto's exports (their JSON) -> our `DayRecord`s and `WorkoutRecord`s.
 
 Responses are untrusted: bad entries are skipped.
 
@@ -7,22 +7,32 @@ What the real export looks like (checked against my own account, see CLAUDE.md "
   `bedtimeStart` and a later `bedtimeEnd` while it grows: one entry per start, the latest end wins;
 - `isNap` is true / false / missing (the oldest entries): only `true` is skipped;
 - some days have a second, shorter sleep Suunto didn't flag as a nap: the longest one per day wins;
-- a sleep ending on day D belongs to day D (D in local time).
+- a sleep ending on day D belongs to day D (D in local time);
+- heart rates are in beats per second (1.05 = 63 bpm), so they are multiplied by 60;
+- `avgHrv` is 0.0 when there was no measurement (the sample count is then 1): not a value.
+
+The activity export is one entry per 10 minutes (`stepCount` in each); a day's steps are their sum.
+A workout (`/v1/workouts`) belongs to the local day it started; its minutes are `totalTime` (time
+spent moving, pauses excluded). All workouts are kept, whatever their activity or length.
 """
 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from core.config import LOCAL_TIMEZONE
-from core.models import DayRecord
+from core.models import DayRecord, WorkoutRecord
+from sources.suunto.activities import activity_label, classify, readable
 
 _LOCAL = ZoneInfo(LOCAL_TIMEZONE)
 _MAX_SLEEP = timedelta(hours=24)  # anything longer is not a night's sleep: treated as bad data
+_BPM_PER_HZ = 60  # Suunto sends heart rates as beats per second
 
 
 def parse_sleep_days(entries: Iterable[Mapping[str, Any]]) -> list[DayRecord]:
@@ -83,11 +93,86 @@ def _to_record(day: date, sleep: _Sleep) -> DayRecord:
         wake_time=sleep.end,
         deep_sleep_min=_minutes(data.get("deepSleepDuration")),
         rem_sleep_min=_minutes(data.get("remSleepDuration")),
-        sleep_hr_avg=_round(_number(data.get("hrAvg"))),
-        hrv_avg=_round(_number(data.get("avgHrv"))),
+        sleep_hr_avg=_bpm(data.get("hrAvg")),
+        hrv_avg=_hrv(data.get("avgHrv")),
         sleep_quality=_unit_interval(data.get("quality")),
         source="suunto",
     )
+
+
+def parse_step_days(
+    entries: Iterable[Mapping[str, Any]], before: date | None = None
+) -> list[DayRecord]:
+    """One `DayRecord` (with `steps` only) per local day in the activity export, oldest first.
+
+    Days from `before` on are left out: a day still going would be stored with too few steps.
+    """
+    per_bucket: dict[datetime, int] = {}  # a bucket seen twice counts once
+    for entry in entries:
+        data = entry.get("entryData")
+        moment = _local_time(entry.get("timestamp"))
+        steps = _number(data.get("stepCount")) if isinstance(data, Mapping) else None
+        if moment is None or steps is None or steps < 0:
+            continue
+        per_bucket[moment] = round(steps)
+    per_day: dict[date, int] = {}
+    for moment, steps in per_bucket.items():
+        if before is None or moment.date() < before:
+            per_day[moment.date()] = per_day.get(moment.date(), 0) + steps
+    return [DayRecord(day=d, steps=per_day[d], source="suunto") for d in sorted(per_day)]
+
+
+@dataclass
+class WorkoutParse:
+    workouts: list[WorkoutRecord] = field(default_factory=list)
+    # activity name -> how many of the workouts are not counted (type "other"), for the sync message
+    not_counted: Counter[str] = field(default_factory=Counter)
+
+
+def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
+    """Our workouts from `/v1/workouts`, oldest first: **every** workout, whatever its activity
+    or length (decided in F9: nothing is dropped on the way in).
+
+    Each keeps Suunto's activity name, and its type is endurance, strength or "other" from
+    `activities.classify`; "other" ones are stored but not counted, and are listed in `not_counted`.
+    Only malformed entries (no start, no duration, no activity id) are dropped, without a trace,
+    as in the sleep export.
+    """
+    result = WorkoutParse()
+    seen: set[str] = set()
+    for item in payload:
+        started = _epoch_ms(item.get("startTime"))
+        seconds = _number(item.get("totalTime"))
+        activity = item.get("activityId")
+        if started is None or seconds is None or seconds < 0:
+            continue
+        if isinstance(activity, bool) or not isinstance(activity, int):
+            continue
+        key = item.get("workoutKey") or item.get("key")
+        if isinstance(key, str):
+            if key in seen:
+                continue
+            seen.add(key)
+        label = activity_label(activity)
+        kind = classify(label)
+        if kind == "other":
+            result.not_counted[readable(label)] += 1
+        result.workouts.append(
+            WorkoutRecord(started.date(), kind, round(seconds / 60), "suunto", label)
+        )
+    result.workouts.sort(key=lambda w: w.day)
+    return result
+
+
+def _epoch_ms(value: object) -> datetime | None:
+    """Milliseconds since the epoch -> aware local time; None if not a sane number."""
+    number = _number(value)
+    if number is None or number <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(number / 1000, _LOCAL)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _local_time(value: object) -> datetime | None:
@@ -108,8 +193,16 @@ def _number(value: object) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
-def _round(value: float | None) -> float | None:
-    return None if value is None else round(value, 1)
+def _bpm(beats_per_second: object) -> float | None:
+    """A heart rate sent as beats per second -> beats per minute (None if missing or <= 0)."""
+    value = _number(beats_per_second)
+    return None if value is None or value <= 0 else round(value * _BPM_PER_HZ, 1)
+
+
+def _hrv(value: object) -> float | None:
+    """HRV in ms; 0 is Suunto's "no measurement", not a value."""
+    number = _number(value)
+    return None if number is None or number <= 0 else round(number, 1)
 
 
 def _unit_interval(value: object) -> float | None:
