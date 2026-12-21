@@ -137,6 +137,11 @@ h2, h3,
   box-shadow: 0 0 34px rgba(157, 77, 255, 0.16);
 }
 
+/* the day detail is scrolled into view on a click: leave room for Streamlit's top bar */
+.st-key-detail-panel {
+  scroll-margin-top: 4rem;
+}
+
 /* primary buttons */
 [data-testid="stBaseButton-primary"],
 [data-testid="stBaseButton-primaryFormSubmit"] {

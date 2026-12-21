@@ -10,6 +10,7 @@ numbers and a small per-match graph.
 from __future__ import annotations
 
 import math
+import time
 from datetime import date
 
 import pandas as pd
@@ -42,6 +43,7 @@ LINE_MODE = "Line over time"
 SCATTER_MODE = "Scatter"
 CHART_KEY = "graph-chart"
 DETAIL_DAY_KEY = "detail-day"  # session state: the day whose detail is open (a date)
+SCROLL_KEY = "scroll-to-detail"  # session state: a day was just clicked, so scroll to its detail
 # Number format of each stat on the day detail cards; any other stat gets one decimal.
 STAT_FORMATS = {"K/D": ".2f", "K/R": ".2f", "HS %": ".0f", "Win rate %": ".0f", ELO_CHANGE: "+.0f"}
 CARDS_PER_ROW = 4
@@ -247,6 +249,7 @@ def _open_day() -> None:
     day = day_from_points(st.session_state[CHART_KEY]["selection"]["points"])
     if day is not None:
         st.session_state[DETAIL_DAY_KEY] = day
+        st.session_state[SCROLL_KEY] = True
 
 
 def _show_link(
@@ -290,27 +293,66 @@ def _card_rows(prefix: str, cards: list[tuple[str, str]]) -> None:
             st.metric(label, value, border=False)
 
 
+def _score_text(m: MatchRecord) -> str:
+    """ "19:17" (my team first), or "?" when the score isn't stored."""
+    if m.rounds_won is None:
+        return "?"
+    return f"{m.rounds_won}:{m.rounds - m.rounds_won}"
+
+
 def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
-    """ADR of each match of the day, in play order; green won, pink lost. None without any ADR."""
+    """ADR of each match of the day, earliest on the left; green won, pink lost. Under each bar
+    the score and the map. None without any ADR.
+    """
     played = [m for m in day_matches if m.adr is not None]
     if not played:
         return None
     figure = go.Figure(
         go.Bar(
-            x=[f"{m.played_at:%H:%M} {m.map.removeprefix('de_')}" for m in played],
+            # a position per match, not the label: two matches can share score and map
+            x=list(range(len(played))),
             y=[m.adr for m in played],
             marker_color=[WIN_COLOR if m.won else FACTOR_COLOR for m in played],
-            customdata=[f"{m.kills}/{m.deaths}/{m.assists}" for m in played],
-            hovertemplate="%{x}<br>ADR: %{y:.1f}<br>K/D/A: %{customdata}<extra></extra>",
+            customdata=[
+                [
+                    _score_text(m),
+                    m.map.removeprefix("de_"),
+                    f"{m.played_at:%H:%M}",
+                    m.kills,
+                    m.deaths,
+                ]
+                for m in played
+            ],
+            hovertemplate=(
+                "%{customdata[0]} %{customdata[1]} (%{customdata[2]})<br>ADR: %{y:.1f}"
+                "<br>K/D: %{customdata[3]}/%{customdata[4]}<extra></extra>"
+            ),
         )
     )
     figure.update_layout(
         height=260,
         margin={"t": 10, "b": 10},
         yaxis_title="ADR",
-        xaxis={"type": "category", "title": "Match (finish time, map)"},
+        xaxis={
+            "tickmode": "array",
+            "tickvals": list(range(len(played))),
+            "ticktext": [f"{_score_text(m)}<br>{m.map.removeprefix('de_')}" for m in played],
+            "title": "Match score and map, in the order played",
+        },
     )
     return figure
+
+
+def _scroll_to_detail() -> None:
+    """Bring the detail panel into view (once per click). Streamlit has no scroll command, so a
+    small fixed script does it; the changing comment makes the browser run it again each time.
+    """
+    st.html(
+        f"<script>/* {time.monotonic_ns()} */ setTimeout(() => document"
+        ".querySelector('.st-key-detail-panel')?.scrollIntoView({behavior: 'smooth', "
+        "block: 'start'}), 150);</script>",
+        unsafe_allow_javascript=True,
+    )
 
 
 def show_day_detail(by_stat: dict[str, dict[date, float]], all_matches: list[MatchRecord]) -> None:
@@ -320,8 +362,8 @@ def show_day_detail(by_stat: dict[str, dict[date, float]], all_matches: list[Mat
         return
     day_matches = matches_on(all_matches, day)
     wins = sum(m.won for m in day_matches)
-    st.subheader("Day detail")
     with st.container(border=True, key="detail-panel"):
+        st.subheader("Day detail")
         st.markdown(f"**{day:%A, %Y-%m-%d}**")
         st.caption("Performance metrics")
         performance = [("Matches", f"{len(day_matches)} ({wins} W / {len(day_matches) - wins} L)")]
@@ -337,6 +379,8 @@ def show_day_detail(by_stat: dict[str, dict[date, float]], all_matches: list[Mat
             st.caption("No ADR for this day's matches, so no per-match graph.")
         else:
             st.plotly_chart(figure, width="stretch")
+    if st.session_state.pop(SCROLL_KEY, False):
+        _scroll_to_detail()
 
 
 def _stat_format(label: str) -> str:

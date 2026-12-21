@@ -19,6 +19,7 @@ erDiagram
         integer won "0 or 1"
         real rating "nullable, Leetify / demos"
         real kast "nullable, demos only"
+        int rounds_won "nullable, rounds my team won"
         text source "faceit | leetify | demos"
     }
 

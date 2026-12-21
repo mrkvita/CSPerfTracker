@@ -36,6 +36,7 @@ def match(match_id: str, hour: int, **overrides: object) -> MatchRecord:
         "rating": None,
         "kast": None,
         "source": "faceit",
+        "rounds_won": 13,
     }
     fields.update(overrides)
     return MatchRecord(**fields)  # type: ignore[arg-type]
@@ -82,6 +83,18 @@ def test_second_refresh_is_incremental_and_counts_only_new(db: Database) -> None
     assert result.new_matches == 1  # "b" came back at the boundary but was already stored
     assert source.since[1] == match("b", 11).played_at  # asked from the newest stored match
     assert len(db.matches.list_all(USER)) == 3
+
+
+def test_matches_stored_without_a_score_are_read_again(db: Database) -> None:
+    old = [match("a", 10, rounds_won=None), match("b", 11, rounds_won=None)]
+    db.matches.upsert_many(USER, old)  # as stored before schema v4
+    source = PlainSource([match("a", 10), match("b", 11)])
+    result = refresh_matches(db, source, "faceit", USER, NOW)
+    assert source.since == [None]  # the whole history, not only what is newer
+    assert result.new_matches == 0
+    assert [m.rounds_won for m in db.matches.list_all(USER)] == [13, 13]
+    refresh_matches(db, source, "faceit", USER, NOW)
+    assert source.since[1] == match("b", 11).played_at  # complete now: incremental again
 
 
 def test_a_duplicate_in_the_fetched_list_counts_once(db: Database) -> None:

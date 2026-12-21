@@ -23,6 +23,7 @@ class MatchRecord:
     rating: float | None  # Leetify rating, or own from demos later; None from FACEIT
     kast: float | None  # demos only (later)
     source: str  # "faceit" | "leetify" | "demos"
+    rounds_won: int | None = None  # rounds my team won (the other team's: rounds - rounds_won)
 
 
 @dataclass

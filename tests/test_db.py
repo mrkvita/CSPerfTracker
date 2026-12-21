@@ -99,6 +99,27 @@ def test_older_database_is_migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     Database(path).close()  # already current: nothing is applied twice
 
 
+def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
+    path = tmp_path / "test.sqlite"
+    conn = sqlite3.connect(path)  # a v3 database: the matches table without rounds_won
+    conn.executescript(
+        schema._SCHEMA.replace("rounds_won INTEGER CHECK (rounds_won >= 0),", "")
+        + "PRAGMA user_version = 3;"
+    )
+    conn.execute(
+        "INSERT INTO matches VALUES ('local', 'a', '2026-12-01T10:00:00Z', 'de_mirage', 20, 20, 10,"
+        " 2, 80.0, 50.0, 1, NULL, NULL, 'faceit')"
+    )
+    conn.commit()
+    conn.close()
+    assert "rounds_won" not in _columns(path, "matches")
+    with Database(path) as migrated:
+        (stored,) = migrated.matches.list_all(USER)
+        assert stored.rounds_won is None  # old rows wait for the next refresh
+        migrated.matches.upsert_many(USER, [make_match(rounds_won=13)])
+    assert _user_version(path) == schema.SCHEMA_VERSION
+
+
 def test_missing_migration_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "test.sqlite"
     Database(path).close()
@@ -692,6 +713,7 @@ def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -
         """
         DROP INDEX idx_workouts_user_day;
         DROP TABLE workouts;
+        ALTER TABLE matches DROP COLUMN rounds_won;
         CREATE TABLE workouts (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, day TEXT NOT NULL,
             type TEXT NOT NULL, minutes INTEGER NOT NULL CHECK (minutes > 0),

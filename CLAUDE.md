@@ -58,6 +58,7 @@ class MatchRecord:            # one row per match I played
     adr: float | None
     hs_pct: float | None
     won: bool
+    rounds_won: int | None    # rounds my team won (FACEIT "Final Score"); the other team's = rounds - rounds_won
     rating: float | None      # Leetify rating, or my own from demos later; None from FACEIT
     kast: float | None        # demos only (later)
     source: str               # "faceit" | "leetify" | "demos"
@@ -120,7 +121,9 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   (expected in match stats: kills, deaths, assists, ADR, headshots %, K/D, K/R, result, map, rounds).
 - Not available: FACEIT Rating, RWS, KAST. Elo: store a snapshot of current Elo
   (player profile) on each refresh to track it over time.
-- Cache everything in SQLite; only fetch matches newer than the last stored one.
+- Cache everything in SQLite; only fetch matches newer than the last stored one (exception: while
+  stored matches lack `rounds_won`, schema v4, the next refresh re-reads the whole history once).
+  The match score is `Final Score` (my team's rounds, overtime included); the other team's = `Rounds` - it.
 
 ### Leetify Public API (phase 3)
 - Docs: https://api-public-docs.cs-prod.leetify.com/ · key from https://leetify.com/app/developer
@@ -264,7 +267,8 @@ tests/
   then health-metric dropdown, performance-metric dropdown, date range picker (on the right), then the chart
   (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart (either mode) opens a day
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
-  green won / pink lost); it stays open until another day is clicked.
+  green won / pink lost, left to right in play order, score and map under each bar); the page scrolls
+  to it on a click and it stays open until another day is clicked.
 - **Health**: summary cards over all days (days logged, avg sleep, avg mood, coffee days, workout
   time; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest

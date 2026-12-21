@@ -33,6 +33,7 @@ def stats_item(
         "ADR": "85.5",
         "Headshots %": "48",
         "Result": "1",
+        "Final Score": "13",  # my team's rounds (the other team's = Rounds - Final Score)
     }
     base.update(overrides or {})
     return {"stats": base}
@@ -45,6 +46,7 @@ def test_parse_match_maps_every_field() -> None:
     assert (match.kills, match.deaths, match.assists) == (20, 15, 4)
     assert (match.adr, match.hs_pct, match.won) == (85.5, 48.0, True)
     assert (match.rating, match.kast, match.source) == (None, None, "faceit")
+    assert match.rounds_won == 13
     assert match.played_at == datetime.fromtimestamp(1_767_000_000, UTC)
     assert match.played_at.utcoffset() is not None
 
@@ -73,6 +75,13 @@ def test_one_bad_timestamp_does_not_abort_the_fetch() -> None:
     items = [stats_item("ok"), stats_item("bad", overrides={"Match Finished At": "9" * 17})]
     matches = FaceitSource(FakeClient(items), "nick").fetch_matches(None)
     assert [m.match_id for m in matches] == ["ok"]
+
+
+@pytest.mark.parametrize("final_score", ["", "abc", "-1", "25"])  # 25 > the 24 rounds played
+def test_parse_match_ignores_an_unusable_score(final_score: str) -> None:
+    match = parse_match(stats_item(overrides={"Final Score": final_score}))
+    assert match is not None
+    assert match.rounds_won is None
 
 
 def test_parse_match_without_stats_is_none() -> None:

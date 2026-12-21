@@ -26,6 +26,7 @@ def _to_row(m: MatchRecord) -> tuple[object, ...]:
         m.rating,
         m.kast,
         m.source,
+        m.rounds_won,
     )
 
 
@@ -44,6 +45,7 @@ def _from_row(row: sqlite3.Row) -> MatchRecord:
         rating=row["rating"],
         kast=row["kast"],
         source=row["source"],
+        rounds_won=row["rounds_won"],
     )
 
 
@@ -63,6 +65,7 @@ MATCH_SPEC = TableSpec[MatchRecord](
         "rating",
         "kast",
         "source",
+        "rounds_won",
     ),
     key=("match_id",),
     order_by=("played_at",),
