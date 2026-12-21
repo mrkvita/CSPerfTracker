@@ -294,7 +294,8 @@ tests/
   That file replaces the old "build order"; the order of sources is still FACEIT → Suunto → Leetify → demos.
 - One feature branch per feature (`feature/<name>`), merged to `main` via PR. Never push work straight to `main`,
   except small planning commits (BACKLOG.md / CLAUDE.md).
-- Flow per feature: implement → open the PR → run `/review-opus <PR#>` on the open PR (an Opus subagent reviews it and the
+- Flow per feature: implement → commit and push the branch → **I look at the work first; Claude opens the
+  PR only when I say so** → run `/review-opus <PR#>` on the open PR (an Opus subagent reviews it and the
   findings are posted on the PR)
   → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
 - **Each review fix gets its own commit**: one commit per finding (the message names it), never several
