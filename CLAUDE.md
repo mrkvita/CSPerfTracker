@@ -259,8 +259,9 @@ tests/
 
 ### Pages (from `design/wireframe.pdf`)
 - **Stats** (default page): FACEIT-style stat cards (K/D, K/D/A, HS%, ...) with a date control; below it
-  the correlation graphs: health-metric dropdown, performance-metric dropdown, date range picker (on the right), chart
-  (line over time by default, switch to scatter + trendline). Clicking a day in the chart opens a day
+  the correlation graphs: first the link summary (days compared, link, trust, the plain-words sentence),
+  then health-metric dropdown, performance-metric dropdown, date range picker (on the right), then the chart
+  (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart opens a day
   detail section (that day's performance + health metrics and a small graph).
 - **Health**: summary cards over all days (days logged, avg sleep, avg mood, coffee days, workout
   time; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown

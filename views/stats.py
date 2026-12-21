@@ -21,6 +21,7 @@ from analysis.correlate import (
     FACTORS,
     MIN_POINTS_FOR_TREND,
     TRUST_THRESHOLD,
+    Correlation,
     Factor,
     factor_vs_stat,
     gaming_day,
@@ -164,38 +165,49 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
 
 
 def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> None:
-    """Wireframe: the title above a panel that holds health-metric dropdown, performance-metric
-    dropdown and date range in one row, then the chart switch, the link and the chart.
+    """The title above a panel: first how the two chosen metrics are linked (days compared, link,
+    trust, the plain-words sentence), then health-metric dropdown, performance-metric dropdown
+    and date range in one row, then the chart switch and the chart.
     """
     st.subheader("Correlation graphs")
     with st.container(border=True, key="graph-panel"):
         if not by_stat:
             st.info("No match has the numbers needed for a graph yet.")
             return
+        summary = st.container()  # sits above the controls, filled once they have been read
         factor_col, stat_col, range_col = st.columns(3)
         factor_label = factor_col.selectbox("Health metric", [f.label for f in FACTORS])
         stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
         with range_col:
             picked = pick_range("Dates", "graph-range", low, high)
-        mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True)
-        if picked is not None:
-            factor = next(f for f in FACTORS if f.label == factor_label)
-            _graph_body(by_stat[stat_label], factor, stat_label, *picked, mode)
+        if picked is None:
+            return
+        factor = next(f for f in FACTORS if f.label == factor_label)
+        first, last = picked
+        stat = {day: v for day, v in by_stat[stat_label].items() if first <= day <= last}
+        days = get_database().days.list_range(get_settings().user_id, first, last)
+        points = factor_vs_stat(days, stat, factor)
+        with summary:
+            if points.empty:
+                st.info(f"No day has both {factor.label} and {stat_label} in these dates yet.")
+                return
+            points["shown"] = points["factor"].map(_clock_text if factor.clock else "{:.1f}".format)
+            correlation = pearson(points["factor"], points["stat"])
+            _show_link(points, correlation, factor, stat_label)
+        mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
+        if mode == LINE_MODE:
+            figure = line_figure(points, factor, stat_label)
+        else:
+            figure = scatter_figure(points, factor, stat_label, correlation is not None)
+        st.plotly_chart(figure, width="stretch")
+        if len(points) < MIN_POINTS_FOR_TREND:
+            st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
 
 
-def _graph_body(
-    daily: dict[date, float], factor: Factor, stat_label: str, first: date, last: date, mode: str
+def _show_link(
+    points: pd.DataFrame, correlation: Correlation | None, factor: Factor, stat_label: str
 ) -> None:
-    db = get_database()
-    stat = {day: v for day, v in daily.items() if first <= day <= last}
-    days = db.days.list_range(get_settings().user_id, first, last)
-    points = factor_vs_stat(days, stat, factor)
-    if points.empty:
-        st.info(f"No day has both {factor.label} and {stat_label} in these dates yet.")
-        return
-    points["shown"] = points["factor"].map(_clock_text if factor.clock else "{:.1f}".format)
-
-    correlation = pearson(points["factor"], points["stat"])
+    """Days compared, link and trust cards, and the link in plain words."""
     days_col, link_col, trust_col = st.columns(3)
     days_col.metric("Days compared", len(points))
     if correlation is None:
@@ -205,30 +217,22 @@ def _graph_body(
             st.caption(
                 f"{factor.label} or {stat_label} is the same on every day, so nothing to compare."
             )
-    else:
-        link_col.metric(
-            "Link",
-            correlation.strength,
-            help=f"Pearson correlation r = {correlation.r:+.2f} (from -1 to +1; 0 means no link).",
-        )
-        trust_col.metric(
-            "Trust",
-            f"{correlation.trust:.0%}",
-            help=(
-                "How sure we can be that this link is not just luck, for this number of days "
-                f"(1 minus the p-value). {TRUST_THRESHOLD:.0%} or more is the usual bar in "
-                "statistics for calling a link real."
-            ),
-        )
-        st.write(correlation.sentence(factor.condition, stat_label))
-
-    if mode == LINE_MODE:
-        figure = line_figure(points, factor, stat_label)
-    else:
-        figure = scatter_figure(points, factor, stat_label, correlation is not None)
-    st.plotly_chart(figure, width="stretch")
-    if len(points) < MIN_POINTS_FOR_TREND:
-        st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
+        return
+    link_col.metric(
+        "Link",
+        correlation.strength,
+        help=f"Pearson correlation r = {correlation.r:+.2f} (from -1 to +1; 0 means no link).",
+    )
+    trust_col.metric(
+        "Trust",
+        f"{correlation.trust:.0%}",
+        help=(
+            "How sure we can be that this link is not just luck, for this number of days "
+            f"(1 minus the p-value). {TRUST_THRESHOLD:.0%} or more is the usual bar in "
+            "statistics for calling a link real."
+        ),
+    )
+    st.write(correlation.sentence(factor.condition, stat_label))
 
 
 db = get_database()
