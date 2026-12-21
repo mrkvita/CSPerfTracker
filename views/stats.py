@@ -3,7 +3,8 @@
 Top: stat cards over a date range. Below: one graph of a factor (what the day was like) against a
 performance stat, as a line over time or a scatter with an OLS trendline, with the link described
 in plain words (strength, direction, a trust score for the number of days compared).
-Still to come: F6 day detail when a day in the chart is clicked.
+Clicking a day in the chart opens its day detail (F6): that day's performance and health
+numbers and a small per-match graph.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from analysis.correlate import (
     gaming_day,
     pearson,
 )
-from analysis.daily_stats import daily_stats
+from analysis.daily_stats import ELO_CHANGE, daily_stats
+from analysis.day_detail import day_from_points, health_cards, matches_on
 from analysis.summary import summarize
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
@@ -35,8 +37,14 @@ from core.runtime import get_database, get_settings
 
 STAT_COLOR = "#22e5ff"  # same cyan / pink as the page theme (assets/style.css)
 FACTOR_COLOR = "#ff3d9a"
+WIN_COLOR = "#2bff88"
 LINE_MODE = "Line over time"
 SCATTER_MODE = "Scatter"
+CHART_KEY = "graph-chart"
+DETAIL_DAY_KEY = "detail-day"  # session state: the day whose detail is open (a date)
+# Number format of each stat on the day detail cards; any other stat gets one decimal.
+STAT_FORMATS = {"K/D": ".2f", "K/R": ".2f", "HS %": ".0f", "Win rate %": ".0f", ELO_CHANGE: "+.0f"}
+CARDS_PER_ROW = 4
 
 
 def pick_range(label: str, key: str, low: date, high: date) -> tuple[date, date] | None:
@@ -135,6 +143,7 @@ def scatter_figure(points: pd.DataFrame, factor: Factor, stat: str, trend: bool)
         x="factor",
         y="stat",
         trendline="ols" if trend else None,
+        custom_data=["iso"],  # first customdata entry = the day, read back on a click
         hover_data={"day": True, "shown": True, "factor": False, "stat": ":.1f"},
         labels={"factor": factor.label, "stat": stat, "shown": factor.label},
     )
@@ -156,6 +165,7 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             name=stat,
             mode="lines+markers",
             line={"color": STAT_COLOR},
+            customdata=points[["iso"]],
             hovertemplate="%{x}<br>" + stat + ": %{y:.1f}<extra></extra>",
         ),
         secondary_y=False,
@@ -167,8 +177,8 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             name=factor.label,
             mode="lines+markers",
             line={"color": FACTOR_COLOR},
-            customdata=points["shown"],
-            hovertemplate="%{x}<br>" + factor.label + ": %{customdata}<extra></extra>",
+            customdata=points[["iso", "shown"]],
+            hovertemplate="%{x}<br>" + factor.label + ": %{customdata[1]}<extra></extra>",
         ),
         secondary_y=True,
     )
@@ -214,15 +224,29 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
                 st.info(f"No day has both {factor.label} and {stat_label} in these dates yet.")
                 return
             points["shown"] = [_value_text(v, factor.clock) for v in points["factor"]]
+            points["iso"] = [d.isoformat() for d in points["day"]]
             correlation = pearson(points["factor"], points["stat"])
             _show_link(points, correlation, factor, stat_label)
         if mode == LINE_MODE:
-            st.plotly_chart(line_figure(points, factor, stat_label), width="stretch")
+            figure = line_figure(points, factor, stat_label)
         else:
             figure = scatter_figure(points, factor, stat_label, correlation is not None)
-            st.plotly_chart(figure, width="stretch")
-            if len(points) < MIN_POINTS_FOR_TREND:  # only the scatter has a trendline
-                st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
+        st.plotly_chart(
+            figure, width="stretch", key=CHART_KEY, on_select=_open_day, selection_mode="points"
+        )
+        st.caption("Click a day in the chart to see its details below.")
+        # only the scatter has a trendline
+        if mode == SCATTER_MODE and len(points) < MIN_POINTS_FOR_TREND:
+            st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
+
+
+def _open_day() -> None:
+    """Chart click callback: remember the clicked day. Deselecting a point (an empty selection)
+    leaves the open detail as it is.
+    """
+    day = day_from_points(st.session_state[CHART_KEY]["selection"]["points"])
+    if day is not None:
+        st.session_state[DETAIL_DAY_KEY] = day
 
 
 def _show_link(
@@ -256,6 +280,69 @@ def _show_link(
     st.write(correlation.sentence(factor.condition, stat_label))
 
 
+def _card_rows(prefix: str, cards: list[tuple[str, str]]) -> None:
+    """Metric cards in rows of `CARDS_PER_ROW` (key `card-<prefix>-<n>` sets the card color)."""
+    columns = []
+    for n, (label, value) in enumerate(cards):
+        if n % CARDS_PER_ROW == 0:
+            columns = st.columns(CARDS_PER_ROW)
+        with columns[n % CARDS_PER_ROW], st.container(border=True, key=f"card-{prefix}-{n}"):
+            st.metric(label, value, border=False)
+
+
+def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
+    """ADR of each match of the day, in play order; green won, pink lost. None without any ADR."""
+    played = [m for m in day_matches if m.adr is not None]
+    if not played:
+        return None
+    figure = go.Figure(
+        go.Bar(
+            x=[f"{m.played_at:%H:%M} {m.map.removeprefix('de_')}" for m in played],
+            y=[m.adr for m in played],
+            marker_color=[WIN_COLOR if m.won else FACTOR_COLOR for m in played],
+            customdata=[f"{m.kills}/{m.deaths}/{m.assists}" for m in played],
+            hovertemplate="%{x}<br>ADR: %{y:.1f}<br>K/D/A: %{customdata}<extra></extra>",
+        )
+    )
+    figure.update_layout(
+        height=260,
+        margin={"t": 10, "b": 10},
+        yaxis_title="ADR",
+        xaxis={"type": "category", "title": "Match (finish time, map)"},
+    )
+    return figure
+
+
+def show_day_detail(by_stat: dict[str, dict[date, float]], all_matches: list[MatchRecord]) -> None:
+    """Wireframe p.2 bottom: the clicked day's performance and health metrics and a small graph."""
+    day: date | None = st.session_state.get(DETAIL_DAY_KEY)
+    if day is None:
+        return
+    day_matches = matches_on(all_matches, day)
+    wins = sum(m.won for m in day_matches)
+    st.subheader("Day detail")
+    with st.container(border=True, key="detail-panel"):
+        st.markdown(f"**{day:%A, %Y-%m-%d}**")
+        st.caption("Performance metrics")
+        performance = [("Matches", f"{len(day_matches)} ({wins} W / {len(day_matches) - wins} L)")]
+        for label, by_day in by_stat.items():
+            value = by_day.get(day)
+            text = "-" if value is None else format(value, _stat_format(label))
+            performance.append((label, text))
+        _card_rows("day-perf", performance)
+        st.caption("Health metrics")
+        _card_rows("day-health", health_cards(db.days.get(user_id, day)))
+        figure = day_figure(day_matches)
+        if figure is None:
+            st.caption("No ADR for this day's matches, so no per-match graph.")
+        else:
+            st.plotly_chart(figure, width="stretch")
+
+
+def _stat_format(label: str) -> str:
+    return STAT_FORMATS.get(label, ".1f")
+
+
 db = get_database()
 user_id = get_settings().user_id
 
@@ -272,4 +359,6 @@ low = min(match_days)
 high = max([*match_days, *(gaming_day(s.taken_at) for s in snapshots[-1:])])
 
 show_cards(matches, snapshots, low, high)
-show_graph(daily_stats(matches, snapshots), low, high)
+stats_by_day = daily_stats(matches, snapshots)
+show_graph(stats_by_day, low, high)
+show_day_detail(stats_by_day, matches)

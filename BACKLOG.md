@@ -18,7 +18,7 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
   Done when: first real graph from my data.
 - [x] **F5 Stats page**: stat cards, stat and factor dropdowns, date range, line/scatter switch, all manual factors.
   Done when: every manual factor can be graphed against every stat.
-- [ ] **F6 Day detail**: clicking a day in the chart opens its detail section.
+- [x] **F6 Day detail**: clicking a day in the chart opens its detail section.
   Done when: matches the wireframe.
 - [ ] **F7 Lifestyle score**: scaling rules, weights, graph.
   Needs decisions on the open questions in CLAUDE.md.
