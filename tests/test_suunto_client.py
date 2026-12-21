@@ -131,7 +131,7 @@ def test_still_rejected_after_a_fresh_login_is_an_error(tmp_path: Path) -> None:
     session = FakeSession(login_ok(), response(401), login_ok("K2"), response(401))
     with pytest.raises(SuuntoError, match="even after a fresh login") as error:
         make_client(session, tmp_path).get_sleep_export()
-    assert "SUUNTO_TOTP_" in str(error.value)
+    assert "TOTP" not in str(error.value)  # internals are not shown
     assert "SUUNTO_PASSWORD" not in str(error.value)  # the login itself worked
 
 
@@ -140,7 +140,7 @@ def test_bad_login_is_reported_without_secrets(tmp_path: Path) -> None:
     with pytest.raises(SuuntoError, match="rejected the login") as error:
         make_client(session, tmp_path).get_sleep_export()
     assert PASSWORD not in str(error.value)
-    assert all(name in str(error.value) for name in ("SUUNTO_EMAIL", "SUUNTO_TOTP_"))
+    assert "SUUNTO_EMAIL" in str(error.value) and "TOTP" not in str(error.value)
     assert not (tmp_path / "session.json").exists()
 
 

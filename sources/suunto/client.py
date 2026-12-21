@@ -31,13 +31,12 @@ REQUEST_TIMEOUT_S = 30
 MIN_REQUEST_INTERVAL_S = 1.0  # outbound rate limit
 
 
-_LOGIN_REJECTED = (
-    "Suunto rejected the login. Check SUUNTO_EMAIL, SUUNTO_PASSWORD and the SUUNTO_TOTP_* "
-    "constants in .env, and that the computer's clock is right."
-)
+_LOGIN_REJECTED = "Suunto rejected the login. Check SUUNTO_EMAIL and SUUNTO_PASSWORD."
+# Deliberately vague: it can't tell a bad session from changed Suunto internals, and the message
+# must not point at internals (the TOTP constants) either.
 _REQUEST_REJECTED = (
-    "Suunto rejected the request even after a fresh login. The login data worked, so check "
-    "the SUUNTO_TOTP_* constants in .env and that the computer's clock is right."
+    "Suunto rejected the request even after a fresh login. Try again later; if it keeps "
+    "happening, Suunto may have changed its private interface."
 )
 
 
