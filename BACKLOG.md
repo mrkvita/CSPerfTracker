@@ -4,7 +4,7 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
 
 ## Current sprint
 
-**Sprint 1: F1 + F2.** Goal: my real FACEIT matches in the app.
+**Sprint 3: F5 + F6.** Goal: the full Stats page.
 
 ## Product backlog (priority order)
 
