@@ -176,7 +176,8 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
 def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> None:
     """The title above a panel: first how the two chosen metrics are linked (days compared, link,
     trust, the plain-words sentence), then health-metric dropdown, performance-metric dropdown
-    and date range in one row, then the chart switch and the chart.
+    and date range in one row, then the chart switch and the chart (the switch is drawn
+    before the early returns so it keeps its state).
     """
     st.subheader("Correlation graphs")
     with st.container(border=True, key="graph-panel"):
@@ -189,6 +190,8 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
         stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
         with range_col:
             picked = pick_range("Dates", "graph-range", low, high)
+        # drawn before any early return: a keyed widget that is skipped in a run loses its state
+        mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
         if picked is None:
             return
         factor = next(f for f in FACTORS if f.label == factor_label)
@@ -203,7 +206,6 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
             points["shown"] = [_value_text(v, factor.clock) for v in points["factor"]]
             correlation = pearson(points["factor"], points["stat"])
             _show_link(points, correlation, factor, stat_label)
-        mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
         if mode == LINE_MODE:
             st.plotly_chart(line_figure(points, factor, stat_label), width="stretch")
         else:
