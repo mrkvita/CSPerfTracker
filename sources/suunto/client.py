@@ -31,7 +31,14 @@ REQUEST_TIMEOUT_S = 30
 MIN_REQUEST_INTERVAL_S = 1.0  # outbound rate limit
 
 
-_REJECTED = "Suunto rejected the login. Check SUUNTO_EMAIL and SUUNTO_PASSWORD."
+_LOGIN_REJECTED = (
+    "Suunto rejected the login. Check SUUNTO_EMAIL, SUUNTO_PASSWORD and the SUUNTO_TOTP_* "
+    "constants in .env, and that the computer's clock is right."
+)
+_REQUEST_REJECTED = (
+    "Suunto rejected the request even after a fresh login. The login data worked, so check "
+    "the SUUNTO_TOTP_* constants in .env and that the computer's clock is right."
+)
 
 
 class SuuntoError(RuntimeError):
@@ -111,7 +118,7 @@ class SuuntoClient:
                 self._forget_session_key()  # expired or revoked: log in again, once
                 if attempt == 0:
                     continue
-                raise SuuntoError(_REJECTED)
+                raise SuuntoError(_REQUEST_REJECTED)
             self._check(response)
             return response.text
         raise AssertionError("unreachable")  # pragma: no cover
@@ -126,7 +133,7 @@ class SuuntoClient:
             data={"l": self._email, "p": self._password, "version": "2"},
         )
         if response.status_code in (401, 403):
-            raise SuuntoError(_REJECTED)
+            raise SuuntoError(_LOGIN_REJECTED)
         self._check(response)
         try:
             body = response.json()

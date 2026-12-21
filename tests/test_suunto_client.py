@@ -129,15 +129,18 @@ def test_expired_key_logs_in_again_once(tmp_path: Path) -> None:
 
 def test_still_rejected_after_a_fresh_login_is_an_error(tmp_path: Path) -> None:
     session = FakeSession(login_ok(), response(401), login_ok("K2"), response(401))
-    with pytest.raises(SuuntoError, match="rejected"):
+    with pytest.raises(SuuntoError, match="even after a fresh login") as error:
         make_client(session, tmp_path).get_sleep_export()
+    assert "SUUNTO_TOTP_" in str(error.value)
+    assert "SUUNTO_PASSWORD" not in str(error.value)  # the login itself worked
 
 
 def test_bad_login_is_reported_without_secrets(tmp_path: Path) -> None:
     session = FakeSession(response(401))
-    with pytest.raises(SuuntoError) as error:
+    with pytest.raises(SuuntoError, match="rejected the login") as error:
         make_client(session, tmp_path).get_sleep_export()
     assert PASSWORD not in str(error.value)
+    assert all(name in str(error.value) for name in ("SUUNTO_EMAIL", "SUUNTO_TOTP_"))
     assert not (tmp_path / "session.json").exists()
 
 
