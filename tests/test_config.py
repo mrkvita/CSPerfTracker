@@ -34,3 +34,15 @@ def test_secrets_are_not_in_repr() -> None:
         )
     )
     assert "s3cret" not in text
+
+
+def test_suunto_totp_constants_are_read_and_hidden_from_repr() -> None:
+    settings = load_settings(
+        {
+            "SUUNTO_TOTP_PART1": "p1-secret",
+            "SUUNTO_TOTP_PART2": "p2-secret",
+            "SUUNTO_TOTP_XOR_KEY": "xor-secret",
+        }
+    )
+    assert (settings.suunto_totp_part1, settings.suunto_totp_xor_key) == ("p1-secret", "xor-secret")
+    assert "secret" not in repr(settings)

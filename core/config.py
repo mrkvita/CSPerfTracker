@@ -31,6 +31,10 @@ class Settings:
     steam64_id: str = ""
     suunto_email: str = ""
     suunto_password: str = field(default="", repr=False)
+    # Constants of Suunto's private app backend (see sources/suunto/totp.py); kept out of git.
+    suunto_totp_part1: str = field(default="", repr=False)
+    suunto_totp_part2: str = field(default="", repr=False)
+    suunto_totp_xor_key: str = field(default="", repr=False)
     db_path: Path = DEFAULT_DB_PATH
     user_id: str = DEFAULT_USER_ID
 
@@ -55,6 +59,9 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         steam64_id=get("STEAM64_ID"),
         suunto_email=get("SUUNTO_EMAIL"),
         suunto_password=get("SUUNTO_PASSWORD"),
+        suunto_totp_part1=get("SUUNTO_TOTP_PART1"),
+        suunto_totp_part2=get("SUUNTO_TOTP_PART2"),
+        suunto_totp_xor_key=get("SUUNTO_TOTP_XOR_KEY"),
         # A relative DB_PATH is relative to the project root, not the current directory.
         db_path=PROJECT_ROOT / db_path if db_path else DEFAULT_DB_PATH,
         user_id=get("USER_ID") or DEFAULT_USER_ID,
