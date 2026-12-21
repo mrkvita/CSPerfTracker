@@ -331,6 +331,11 @@ tests/
 
 - **Never add attribution to commits or PRs**: no `Co-Authored-By` line, no "Generated with Claude Code"
   footer. Commit messages contain only the message itself.
+- **Commit messages follow the Angular convention**
+  ([guidelines](https://github.com/angular/angular/blob/22b96b9/CONTRIBUTING.md#-commit-message-guidelines)):
+  `type(scope): summary`, type one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`,
+  `chore`; the scope is optional (e.g. `stats`, `db`, `faceit`); the summary is imperative present tense,
+  lower case, no period at the end. An optional body explains what and why.
 - **Keep replies short and to the point.** Say what was done, what's next, any question.
   Keep a brief file-by-file recap of what changed (one short line per file), since it helps me
   orient in the code. No restating the request, no long explanations or option lists unless I ask.
