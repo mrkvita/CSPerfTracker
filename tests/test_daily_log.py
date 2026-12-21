@@ -123,13 +123,8 @@ def test_a_zero_survives_a_sync_that_has_no_workout_of_that_type(db: Database) -
     assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=30)]
 
 
-def test_editing_one_workout_total_validates_the_other(db: Database) -> None:
-    db.workouts.merge_synced(
-        USER,
-        DAY,
-        [WorkoutRecord(DAY, "endurance", 400, "suunto")] * 2,  # 800 min in total
-    )
+def test_a_very_long_synced_workout_does_not_block_saving_the_other_total(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 800, "suunto")])
     before = load_rows(db, USER, DAY, DAY)
-    with pytest.raises(ManualInputError, match="Endurance minutes"):
-        save_rows(db, USER, before, [DayRow(DAY, endurance_min=800, strength_min=30)])
-    assert all(w.source == "suunto" for w in db.workouts.list_range(USER, DAY, DAY))
+    assert save_rows(db, USER, before, [DayRow(DAY, endurance_min=800, strength_min=30)]) == 1
+    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=800, strength_min=30)]

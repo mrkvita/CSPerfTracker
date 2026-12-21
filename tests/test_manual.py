@@ -87,10 +87,15 @@ def test_valid_row_has_no_errors() -> None:
 
 
 def test_out_of_range_values_are_reported() -> None:
-    row = DayRow(DAY, mood=6, warmup_min=-5, endurance_min=601, strength_min=-1)
+    row = DayRow(DAY, mood=6, warmup_min=-5, endurance_min=-3, strength_min=-1)
     errors = validate(row, changed_fields(DayRow(DAY), row))
     assert len(errors) == 4
     assert all(e.startswith("2026-03-10: ") for e in errors)
+
+
+def test_workout_totals_have_no_upper_limit() -> None:
+    row = DayRow(DAY, endurance_min=900, strength_min=700)
+    assert validate(row, changed_fields(DayRow(DAY), row)) == []
 
 
 def test_implausibly_long_sleep_is_reported() -> None:
@@ -150,7 +155,7 @@ def test_a_skipped_time_is_not_a_problem_if_the_sleep_is_not_edited() -> None:
 
 
 def test_changing_one_workout_total_checks_both() -> None:
-    row = DayRow(DAY, endurance_min=720, strength_min=30)  # 720 came from a sync
+    row = DayRow(DAY, endurance_min=-5, strength_min=30)
     errors = validate(row, frozenset({"strength_min"}))
     assert len(errors) == 1
     assert "Endurance minutes" in errors[0]

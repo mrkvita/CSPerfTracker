@@ -359,10 +359,10 @@ with st.container(border=True, key="daily-log"):
                     width="small",
                 ),
                 "Endurance (min)": st.column_config.NumberColumn(
-                    "Endurance (min)", min_value=0, max_value=600, step=1
+                    "Endurance (min)", min_value=0, step=1
                 ),
                 "Strength (min)": st.column_config.NumberColumn(
-                    "Strength (min)", min_value=0, max_value=600, step=1
+                    "Strength (min)", min_value=0, step=1
                 ),
                 "Mood": st.column_config.SelectboxColumn(
                     "Mood",

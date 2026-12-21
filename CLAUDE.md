@@ -340,7 +340,7 @@ tests/
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
   - The table is inside a form: Save writes only the fields that changed (those become manual; a
-    later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
+    later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, a negative workout total, sleep > 16 h,
     a clock time skipped by the spring DST change) saves nothing and lists the problems. Changing one
     workout total validates both (saving replaces the day's workouts). Changing page or page size discards unsaved edits.
   - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
