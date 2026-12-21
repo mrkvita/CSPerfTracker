@@ -287,8 +287,8 @@ tests/
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
   green won / pink lost, left to right in play order, score and map under each bar); the page scrolls
   to it on a click and it stays open until another day is clicked.
-- **Health**: summary cards over all days (days logged, avg sleep, avg mood, coffee days, workout
-  time; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
+- **Health**: summary cards over all days in two rows of three (days logged, avg sleep, avg mood,
+  coffee days, workout time, avg day score; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
   first, paged; page controls under it), the Save button and fading messages under that.
   Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
