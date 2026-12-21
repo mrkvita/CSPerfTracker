@@ -106,21 +106,21 @@ def test_clearing_workouts_removes_them(db: Database) -> None:
     assert db.workouts.list_range(USER, DAY, DAY) == []
 
 
-def test_a_zero_typed_over_a_synced_workout_survives_the_next_sync(db: Database) -> None:
+def test_a_zero_typed_over_a_synced_workout_is_replaced_by_the_next_sync_that_has_it(
+    db: Database,
+) -> None:
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
     assert _save(db, DayRow(DAY, endurance_min=0, strength_min=0)) == 1
-    assert (
-        db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
-        is False
-    )
     assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=0)]
-
-
-def test_clearing_the_zero_hands_the_day_back_to_the_sync(db: Database) -> None:
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+    # Suunto wins for endurance; the strength 0 stays: Suunto had no strength workout
+    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=60, strength_min=0)]
+
+
+def test_a_zero_survives_a_sync_that_has_no_workout_of_that_type(db: Database) -> None:
     _save(db, DayRow(DAY, endurance_min=0, strength_min=0))
-    _save(db, DayRow(DAY, endurance_min=None, strength_min=None))
-    assert db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "strength", 30, "suunto")])
+    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=30)]
 
 
 def test_editing_one_workout_total_validates_the_other(db: Database) -> None:

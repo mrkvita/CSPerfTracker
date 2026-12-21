@@ -1,8 +1,9 @@
 """Facade for workouts: the operations the app needs, on top of the generic repository.
 
-Merge rule from CLAUDE.md: a day with manually entered workouts replaces that day's Suunto
-workouts. So there are two write paths: `save_manual` (the form) and `merge_synced` (Suunto),
-and the latter never touches a day that has manual workouts.
+Merge rule from CLAUDE.md, the same as for the other fields: Suunto wins over manual, per workout
+type. A sync that brings endurance workouts for a day replaces that day's manual endurance ones
+(and a strength sync the strength ones); a type Suunto has nothing for keeps its manual workouts.
+So there are two write paths: `save_manual` (the form) and `merge_synced` (Suunto).
 """
 
 from __future__ import annotations
@@ -68,14 +69,17 @@ class WorkoutFacade:
             self._repo.delete_where(user_id, "day", day.isoformat())
             self._repo.insert_many(user_id, items)
 
-    def merge_synced(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> bool:
-        """Store synced workouts for the day unless it has manual ones; True if stored."""
+    def merge_synced(self, user_id: str, day: date, workouts: Iterable[WorkoutRecord]) -> None:
+        """Store the synced workouts of the day (all of them, as Suunto reports the whole day).
+
+        They replace the day's earlier synced workouts, and the manual ones of every type they
+        contain. Manual workouts of a type Suunto has none of are kept.
+        """
         items = list(workouts)
         _check(day, items, manual=False)
+        synced_types = {w.type for w in items}
         with self._repo.transaction():
             existing = self._repo.select(user_id, value_range=date_bounds(day, day))
-            if any(w.source == MANUAL for w in existing):
-                return False
+            kept = [w for w in existing if w.source == MANUAL and w.type not in synced_types]
             self._repo.delete_where(user_id, "day", day.isoformat())
-            self._repo.insert_many(user_id, items)
-            return True
+            self._repo.insert_many(user_id, [*kept, *items])
