@@ -39,6 +39,11 @@ BASELINE_DAYS = 14
 BASELINE_MIN_LOGGED = 7  # logged days needed in that window, otherwise the day has no score
 REGULARITY_LIMIT_H = 2.0
 
+# Defaults for what was not logged: a day counts as if these were entered (no coffee, a normal mood,
+# no warm-up, no workouts). Fall asleep / wake-up time have none: a night can't be guessed.
+DEFAULT_COFFEE = False
+DEFAULT_MOOD = 3
+
 NEUTRAL = 0.5  # a min-max factor that has only one distinct value so far
 
 
@@ -93,8 +98,9 @@ def lifestyle_scores(days: list[DayRecord]) -> dict[date, float]:
     """Score of every day that has one. A day needs sleep, fall asleep time, wake-up time, coffee
     and mood, plus enough earlier days to know its usual times; otherwise it has no score.
 
-    An empty warm-up counts as 0 min. A workout type with 0 min is left out of that day's average,
-    and the weights of the factors that remain are rescaled to add up to 1 again.
+    Coffee and mood are required but default when empty: no coffee, normal mood (3). An empty
+    warm-up counts as 0 min. A workout type with 0 min is left out of that day's average, and the
+    weights of the factors that remain are rescaled to add up to 1 again.
     """
     warmups = [d.warmup_min or 0 for d in days]
     workouts = {
@@ -106,7 +112,7 @@ def lifestyle_scores(days: list[DayRecord]) -> dict[date, float]:
 
     scores: dict[date, float] = {}
     for d in days:
-        if d.sleep_hours is None or d.coffee is None or d.mood is None:
+        if d.sleep_hours is None:
             continue
         bedtime = _timing(bedtimes, d.day, bedtimes.get(d.day))
         wake = _timing(wakes, d.day, wakes.get(d.day))
@@ -116,8 +122,8 @@ def lifestyle_scores(days: list[DayRecord]) -> dict[date, float]:
             "sleep": sleep_score(d.sleep_hours),
             "bedtime": bedtime,
             "wake": wake,
-            "mood": mood_score(d.mood),
-            "coffee": float(d.coffee),
+            "mood": mood_score(DEFAULT_MOOD if d.mood is None else d.mood),
+            "coffee": float(DEFAULT_COFFEE if d.coffee is None else d.coffee),
             "warmup": min_max(d.warmup_min or 0, min(warmups), max(warmups)),
         }
         for name, minutes in (("endurance", d.endurance_min), ("strength", d.strength_min)):

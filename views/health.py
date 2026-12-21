@@ -12,6 +12,7 @@ saved with the button below the table, all at once.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from math import ceil, floor
 from typing import Any
@@ -47,6 +48,8 @@ MOOD_OPTIONS = {
     4: "🙂 Good",
     5: "😄 Very good",
 }
+DEFAULT_MOOD = 3  # shown (and scored) for a day with no mood: Normal
+REQUIRED_HELP = "Required for the day score."
 _MOOD_BY_LABEL = {label: value for value, label in MOOD_OPTIONS.items()}
 _SLEEP_GOOD_H = 7.0
 _SLEEP_OK_H = 6.0
@@ -85,6 +88,19 @@ def _mood_label(mood: int | None) -> str | None:
 
 def _mood_value(label: str) -> int:
     return _MOOD_BY_LABEL[label] if label in _MOOD_BY_LABEL else int(label)
+
+
+def _with_defaults(row: DayRow) -> DayRow:
+    """The row as the table shows it: what was not logged reads as its default (coffee No, mood
+    Normal, warm-up and workouts 0), the same values the day score uses."""
+    return replace(
+        row,
+        coffee=False if row.coffee is None else row.coffee,
+        mood=DEFAULT_MOOD if row.mood is None else row.mood,
+        warmup_min=row.warmup_min or 0,
+        endurance_min=row.endurance_min or 0,
+        strength_min=row.strength_min or 0,
+    )
 
 
 def _clock_text(value: time | None) -> str | None:
@@ -307,8 +323,11 @@ with st.container(border=True, key="daily-log"):
             {day: score for day, score in day_scores.items() if day in on_page},
         )
 
+    # The table shows defaults for what is empty; they are also the baseline the edits are compared
+    # with, so an untouched default is not saved as a manual value.
+    baseline = [_with_defaults(r) for r in original]
     shown = _to_frame(
-        original,
+        baseline,
         [stored_sleep.get(r.day) for r in original],
         [stored_quality.get(r.day) for r in original],
         [day_scores.get(r.day) for r in original],
@@ -329,11 +348,13 @@ with st.container(border=True, key="daily-log"):
             column_config={
                 "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
                 "Fall asleep": st.column_config.TextColumn(
-                    "Fall asleep",
+                    "Fall asleep *",
                     max_chars=8,
-                    help=SLEEP_HELP,
+                    help=f"{REQUIRED_HELP} {SLEEP_HELP}",
                 ),
-                "Wake up": st.column_config.TextColumn("Wake up", max_chars=8, help=SLEEP_HELP),
+                "Wake up": st.column_config.TextColumn(
+                    "Wake up *", max_chars=8, help=f"{REQUIRED_HELP} {SLEEP_HELP}"
+                ),
                 "Sleep (h)": st.column_config.NumberColumn(
                     "Sleep (h)",
                     format="%.1f",
@@ -348,12 +369,14 @@ with st.container(border=True, key="daily-log"):
                     "Day score",
                     format="%.2f",
                     help=(
-                        "Lifestyle score of the day (0 to 1), after saving. Needs sleep, both "
-                        "times, coffee and mood, and a week of earlier days for your usual times."
+                        "Lifestyle score of the day (0 to 1), after saving. Needs fall asleep, "
+                        "wake up, coffee and mood (the last two default to No and Normal), and "
+                        "a week of earlier days for your usual times."
                     ),
                 ),
                 "Coffee": st.column_config.SelectboxColumn(
-                    "Coffee",
+                    "Coffee *",
+                    help=f"{REQUIRED_HELP} Empty counts as No.",
                     options=list(COFFEE_OPTIONS.values()),
                     required=False,  # (True would stop the mouse from picking an option)
                     width="small",
@@ -365,7 +388,8 @@ with st.container(border=True, key="daily-log"):
                     "Strength (min)", min_value=0, step=1
                 ),
                 "Mood": st.column_config.SelectboxColumn(
-                    "Mood",
+                    "Mood *",
+                    help=f"{REQUIRED_HELP} Empty counts as Normal.",
                     options=mood_options,
                     required=False,  # (True would stop the mouse from picking an option)
                     width="medium",
@@ -392,7 +416,7 @@ with st.container(border=True, key="daily-log"):
         _flash(st.success, saved_message, ":material/check_circle:")
     if submitted:
         try:
-            saved = save_rows(db, user_id, original, _from_frame(edited))
+            saved = save_rows(db, user_id, baseline, _from_frame(edited))
         except ManualInputError as exc:
             for message in exc.errors:  # stay until the next save: they need reading
                 st.error(literal(message), icon=":material/error:")
@@ -465,5 +489,6 @@ with st.container(border=True, key="daily-log"):
     st.caption(
         f"Showing {len(original)} of {len(visible)} days"
         + (f" ({len(all_rows) - len(visible)} empty hidden)" if hide_empty else "")
-        + ". Save before changing page."
+        + ". Save before changing page. \\* Required for the day score (empty coffee and mood "
+        "count as No and Normal). Empty warm-up and workouts count as 0."
     )

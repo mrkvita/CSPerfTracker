@@ -266,7 +266,9 @@ Treat this as a codebase that may go public, even though today it's one user on 
   - Weights add up to 1: sleep, fall asleep regularity, wake-up regularity, mood, warm-up 0.17 each;
     coffee 0.07; endurance 0.04; strength 0.04. They live in one constants table. On a day when a workout
     type is left out, the remaining weights are rescaled to add up to 1 again.
-  - A day needs sleep, fall asleep time, wake-up time, coffee and mood, otherwise it has no score.
+  - A day needs sleep, fall asleep time, wake-up time, coffee and mood, otherwise it has no score. Coffee
+    and mood stay required but have defaults that count as entered (decided in F12): coffee no, mood
+    normal (3). Warm-up and workouts default to 0 minutes.
   - A min-max factor with only one distinct value so far scores 0.5.
   - Suunto extras (sleep quality, deep/REM, HRV, steps, ...) are not part of the score.
 
@@ -335,9 +337,13 @@ tests/
   - Workouts are two columns (endurance min, strength min) that become one manual workout each. A 0 typed
     by hand is kept as a 0-minute manual workout (when no total is above 0), so it survives syncs that have
     no workout of that type (`workouts.minutes >= 0`, schema v3); a sync with one replaces it (Suunto wins).
-    Only empty cells hand the day back to the sync.
-  - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
-    as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
+    Only empty cells hand the day back to the sync. (A day with no workout shows 0 as the default, so
+    typing 0 there changes nothing and a later sync fills it; changing a value to 0 keeps the manual 0.)
+  - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns. What is not logged shows
+    as its default (decided in F12): coffee No, mood Normal, warm-up and workouts 0; the day score uses
+    the same defaults, and an untouched default is not saved (Save compares with the defaults shown).
+    Clearing a cell that holds a value still hands it back to the sync. The required columns (Fall
+    asleep, Wake up, Coffee, Mood) are marked with `*` in the header. Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
   - The table is inside a form: Save writes only the fields that changed (those become manual; a
     later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, a negative workout total, sleep > 16 h,

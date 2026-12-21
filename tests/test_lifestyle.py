@@ -88,11 +88,20 @@ def test_score_of_a_perfect_regular_day_without_workouts() -> None:
 
 
 def test_missing_required_input_means_no_score() -> None:
-    for field in ("sleep_hours", "coffee", "mood", "bedtime", "wake_time"):
+    for field in ("sleep_hours", "bedtime", "wake_time"):
         days = week()
         cleared: dict[str, Any] = {field: None}
         days[8] = replace(days[8], **cleared)
         assert START + timedelta(days=8) not in lifestyle_scores(days)
+
+
+def test_unlogged_coffee_and_mood_count_as_no_and_normal() -> None:
+    days = week()
+    day = START + timedelta(days=8)
+    days[8] = replace(days[8], coffee=False, mood=3)
+    expected = lifestyle_scores(days)[day]
+    days[8] = replace(days[8], coffee=None, mood=None)
+    assert lifestyle_scores(days)[day] == pytest.approx(expected)
 
 
 def test_rest_days_are_left_out_not_scored_zero() -> None:
