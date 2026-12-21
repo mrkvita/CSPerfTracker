@@ -186,8 +186,8 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   skiing, ... → `endurance`; gym, outdoor gym, Indoor (Suunto's generic indoor mode, my strength
   sessions), CrossFit, kettlebell, calisthenics → `strength`.
   **Everything else is skipped, never guessed**: the sync message says how many of which activity were
-  not counted (Other 1-6, ball games, yoga, ...). Workouts under a minute or over 600 min (the
-  manual limit; a recording left running) are skipped too, except hikes and treks, which can last all day.
+  not counted (Other 1-6, ball games, yoga, ...). Workouts under a minute are skipped too. There is
+  no upper limit on the length (decided in F9): a recording left running still counts, and fixing it is my job.
 - Fall asleep / wake-up time come from `bedtimeStart` / `bedtimeEnd` of `/v1/sleep/export` (above).
 
 ---
