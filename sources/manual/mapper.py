@@ -6,9 +6,11 @@
 - Workouts are two totals (endurance, strength minutes); each non-zero total becomes one workout.
 """
 
+- Times are plain local wall-clock times; one that the spring-forward change skips (02:30 on
+  2026-03-29) does not exist and is reported by `validation`, not stored shifted.
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from core.models import DayRecord, WorkoutRecord
 from sources.manual.row import LOCAL_TZ, DayRow
@@ -17,18 +19,24 @@ _NOON = time(12, 0)
 
 
 def sleep_times(row: DayRow) -> tuple[datetime | None, datetime | None]:
-    """Aware (bedtime, wake_time) for the row."""
+    """Aware (bedtime, wake_time) for the row.
+
+    Which day the bedtime is on is decided by the clock times as typed (not by instants), so it
+    doesn't depend on DST.
+    """
+def exists_locally(value: datetime) -> bool:
+    """False for a local clock time that the spring-forward change skips (it is stored shifted)."""
+    round_trip = value.astimezone(UTC).astimezone(LOCAL_TZ)
+    return round_trip.replace(tzinfo=None) == value.replace(tzinfo=None)
+
+
     wake = (
         None if row.wake_time is None else datetime.combine(row.day, row.wake_time, tzinfo=LOCAL_TZ)
     )
     if row.bedtime is None:
         return None, wake
-    reference = wake or datetime.combine(row.day, _NOON, tzinfo=LOCAL_TZ)
-    bedtime = datetime.combine(reference.date(), row.bedtime, tzinfo=LOCAL_TZ)
-    if bedtime >= reference:
-        evening = reference.date() - timedelta(days=1)
-        bedtime = datetime.combine(evening, row.bedtime, tzinfo=LOCAL_TZ)
-    return bedtime, wake
+    night = row.day if row.bedtime < (row.wake_time or _NOON) else row.day - timedelta(days=1)
+    return datetime.combine(night, row.bedtime, tzinfo=LOCAL_TZ), wake
 
 
 def day_record(row: DayRow) -> DayRecord:

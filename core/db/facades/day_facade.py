@@ -18,7 +18,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from core.db.repository import Repository, TableSpec
 from core.db.timestamps import date_bounds, from_db, require_aware, to_db
@@ -51,11 +51,18 @@ class StoredDay:
     manual_fields: frozenset[str]
 
 
+def _elapsed_seconds(start: datetime, end: datetime) -> float:
+    """Real time from `start` to `end`. In UTC: two datetimes that share one tzinfo (all of ours
+    are in Europe/Prague) subtract as wall-clock times, which is an hour off across a DST change.
+    """
+    return (end.astimezone(UTC) - start.astimezone(UTC)).total_seconds()
+
+
 def _with_sleep_hours(record: DayRecord) -> DayRecord:
     """`record` with sleep_hours derived from bedtime -> wake_time (None if not computable)."""
     hours: float | None = None
     if record.bedtime is not None and record.wake_time is not None:
-        seconds = (record.wake_time - record.bedtime).total_seconds()
+        seconds = _elapsed_seconds(record.bedtime, record.wake_time)
         if seconds > 0:  # a non-positive span (bad data) leaves sleep_hours unset
             hours = seconds / 3600
     return replace(record, sleep_hours=hours)
@@ -247,7 +254,7 @@ class DayFacade:
             if (
                 updated.bedtime is not None
                 and updated.wake_time is not None
-                and updated.wake_time <= updated.bedtime
+                and _elapsed_seconds(updated.bedtime, updated.wake_time) <= 0
             ):
                 raise ValueError("wake_time must be after bedtime")
             labelled = _with_source(_with_sleep_hours(updated), manual, default="manual")

@@ -102,3 +102,29 @@ def test_late_night_sleep_belongs_to_the_wake_up_day() -> None:
         validate(DayRow(DAY, bedtime=time(3, 0), wake_time=time(11, 0)), frozenset({"bedtime"}))
         == []
     )
+
+SPRING = date(2026, 3, 29)  # clocks go 02:00 -> 03:00
+
+
+def test_sleep_over_the_spring_change_is_checked_in_real_time() -> None:
+    row = DayRow(SPRING, bedtime=time(23, 0), wake_time=time(7, 0))  # 7 h, not 8
+    assert validate(row, frozenset({"bedtime"})) == []
+
+
+def test_a_16_5_hour_sleep_over_the_autumn_change_is_implausible() -> None:
+    # wall clock says 15.5 h, but it is 16.5 h of real time
+    row = DayRow(AUTUMN, bedtime=time(15, 30), wake_time=time(7, 0))
+    assert len(validate(row, frozenset({"bedtime"}))) == 1
+
+
+def test_a_time_skipped_by_the_spring_change_is_rejected() -> None:
+    row = DayRow(SPRING, bedtime=time(2, 50), wake_time=time(3, 10))
+    errors = validate(row, frozenset({"bedtime"}))
+    assert len(errors) == 1
+    assert "02:50 does not exist" in errors[0]
+    assert "2026-03-29" in errors[0]
+
+
+def test_a_skipped_time_is_not_a_problem_if_the_sleep_is_not_edited() -> None:
+    row = DayRow(SPRING, bedtime=time(2, 50), mood=3)
+    assert validate(row, frozenset({"mood"})) == []

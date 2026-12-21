@@ -1,7 +1,7 @@
 import sqlite3
 import threading
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -640,3 +640,30 @@ def test_upsert_requires_a_key() -> None:
     repo = Repository(Connector(Path(":memory:")), WORKOUT_SPEC)
     with pytest.raises(RuntimeError, match="no key"):
         repo.upsert_many(USER, [])
+
+
+def test_sleep_hours_is_real_elapsed_time_across_dst(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    spring, autumn = date(2026, 3, 29), date(2026, 10, 25)  # the nights the clocks change
+    for day, hours in ((spring, 7.0), (autumn, 9.0)):
+        record = DayRecord(
+            day=day,
+            bedtime=datetime.combine(day - timedelta(days=1), time(23, 0), tzinfo=prague),
+            wake_time=datetime.combine(day, time(7, 0), tzinfo=prague),
+        )
+        db.days.save_manual(USER, record, ["bedtime", "wake_time"])
+        stored = db.days.get(USER, day)
+        assert stored is not None
+        assert stored.sleep_hours == hours
+
+
+def test_wake_before_bedtime_in_real_time_is_refused_across_dst(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    day = date(2026, 3, 29)
+    record = DayRecord(  # 03:10 (CEST) is 01:10 UTC, before 02:50 CET = 01:50 UTC
+        day=day,
+        bedtime=datetime(2026, 3, 29, 2, 50, tzinfo=prague),
+        wake_time=datetime(2026, 3, 29, 3, 10, tzinfo=prague),
+    )
+    with pytest.raises(ValueError, match="after bedtime"):
+        db.days.save_manual(USER, record, ["bedtime", "wake_time"])

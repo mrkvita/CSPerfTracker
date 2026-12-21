@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from sources.manual.mapper import sleep_times
-from sources.manual.row import SLEEP_FIELDS, DayRow
+from datetime import UTC
+
+from sources.manual.mapper import exists_locally, sleep_times
+from sources.manual.row import SLEEP_FIELDS, WORKOUT_FIELDS, DayRow
 
 MOOD_RANGE = (1, 5)
 MAX_WARMUP_MIN = 240  # minutes of deathmatch before playing
@@ -25,6 +27,26 @@ def _range_error(name: str, value: int | None, low: int, high: int) -> str | Non
     return None
 
 
+def _sleep_errors(row: DayRow) -> list[str | None]:
+    bedtime, wake = sleep_times(row)
+    errors: list[str | None] = []
+    for label, value in (("Fall asleep", bedtime), ("Wake up", wake)):
+        if value is not None and not exists_locally(value):
+            errors.append(
+                f"{label} {value:%H:%M} does not exist on {value.date().isoformat()} "
+                "(the clocks go forward)"
+            )
+    if errors or bedtime is None or wake is None:
+        return errors
+    # real elapsed time: a plain difference of two same-zone datetimes is off by an hour at DST
+    hours = (wake.astimezone(UTC) - bedtime.astimezone(UTC)).total_seconds() / 3600
+    if hours > MAX_SLEEP_HOURS:
+        errors.append(
+            f"Sleep of {hours:.1f} h is not plausible: check fall asleep and wake-up time"
+        )
+    return errors
+
+
 def validate(row: DayRow, changed: frozenset[str]) -> list[str]:
     """Problems with the `changed` fields of the row (empty = fine).
 
@@ -41,11 +63,5 @@ def validate(row: DayRow, changed: frozenset[str]) -> list[str]:
     if "strength_min" in changed:
         errors.append(_range_error("Strength minutes", row.strength_min, 0, MAX_WORKOUT_MIN))
     if changed & set(SLEEP_FIELDS):
-        bedtime, wake = sleep_times(row)
-        if bedtime is not None and wake is not None:
-            hours = (wake - bedtime).total_seconds() / 3600
-            if hours > MAX_SLEEP_HOURS:
-                errors.append(
-                    f"Sleep of {hours:.1f} h is not plausible: check fall asleep and wake-up time"
-                )
+        errors.extend(_sleep_errors(row))
     return [f"{row.day.isoformat()}: {e}" for e in errors if e is not None]
