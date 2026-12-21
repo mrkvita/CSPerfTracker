@@ -53,14 +53,26 @@ def _number(value: float | None, spec: str) -> str:
     return "-" if value is None else format(value, spec)
 
 
+# Column widths of the card row: the K / D / A card holds three numbers, so it is wider.
+CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]
+
+
 def show_cards(
     matches: list[MatchRecord], snapshots: list[EloSnapshot], low: date, high: date
 ) -> None:
-    st.subheader("Your stats")
-    picked = pick_range("Dates", "cards-range", low, high)
-    if picked is None:
-        return
-    first, last = picked
+    """One panel (wireframe): title and date control on top, one row of cards below."""
+    with st.container(border=True, key="stats-panel"):
+        title, range_col = st.columns([3, 1], vertical_alignment="center")
+        title.subheader("Your stats")
+        with range_col:
+            picked = pick_range("Dates", "cards-range", low, high)
+        if picked is not None:
+            _card_row(matches, snapshots, *picked)
+
+
+def _card_row(
+    matches: list[MatchRecord], snapshots: list[EloSnapshot], first: date, last: date
+) -> None:
     summary = summarize([m for m in matches if first <= gaming_day(m.played_at) <= last])
     if summary is None:
         st.info("No matches on these dates.")
@@ -81,10 +93,9 @@ def show_cards(
         ("hs", "HS %", _number(summary.hs_pct, ".0f")),
         ("elo", "Elo", str(elo.elo) if elo else "-"),
     ]
-    for row in (cards[:4], cards[4:]):
-        for column, (key, label, value) in zip(st.columns(4), row, strict=True):
-            with column, st.container(border=True, key=f"card-{key}"):
-                st.metric(label, value, border=False)
+    for column, (key, label, value) in zip(st.columns(CARD_WIDTHS), cards, strict=True):
+        with column, st.container(border=True, key=f"card-{key}"):
+            st.metric(label, value, border=False)
 
 
 def _clock_text(hours: float) -> str:
@@ -153,23 +164,30 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
 
 
 def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> None:
-    st.subheader("Lifestyle vs. performance")
-    if not by_stat:
-        st.info("No match has the numbers needed for a graph yet.")
-        return
-    factor_col, stat_col, range_col, mode_col = st.columns(4)
-    factor_label = factor_col.selectbox("Factor", [f.label for f in FACTORS])
-    stat_label = stat_col.selectbox("Stat", list(by_stat))
-    with range_col:
-        picked = pick_range("Dates", "graph-range", low, high)
-    mode = mode_col.radio("Chart", [LINE_MODE, SCATTER_MODE])
-    if picked is None:
-        return
-    first, last = picked
-    factor = next(f for f in FACTORS if f.label == factor_label)
+    """Wireframe: the title above a panel that holds health-metric dropdown, date range and
+    performance-metric dropdown in one row, then the chart switch, the link and the chart.
+    """
+    st.subheader("Correlation graphs")
+    with st.container(border=True, key="graph-panel"):
+        if not by_stat:
+            st.info("No match has the numbers needed for a graph yet.")
+            return
+        factor_col, range_col, stat_col = st.columns(3)
+        factor_label = factor_col.selectbox("Health metric", [f.label for f in FACTORS])
+        with range_col:
+            picked = pick_range("Dates", "graph-range", low, high)
+        stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
+        mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True)
+        if picked is not None:
+            factor = next(f for f in FACTORS if f.label == factor_label)
+            _graph_body(by_stat[stat_label], factor, stat_label, *picked, mode)
 
+
+def _graph_body(
+    daily: dict[date, float], factor: Factor, stat_label: str, first: date, last: date, mode: str
+) -> None:
     db = get_database()
-    stat = {day: v for day, v in by_stat[str(stat_label)].items() if first <= day <= last}
+    stat = {day: v for day, v in daily.items() if first <= day <= last}
     days = db.days.list_range(get_settings().user_id, first, last)
     points = factor_vs_stat(days, stat, factor)
     if points.empty:
@@ -202,12 +220,12 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
                 "statistics for calling a link real."
             ),
         )
-        st.write(correlation.sentence(factor.condition, str(stat_label)))
+        st.write(correlation.sentence(factor.condition, stat_label))
 
     if mode == LINE_MODE:
-        figure = line_figure(points, factor, str(stat_label))
+        figure = line_figure(points, factor, stat_label)
     else:
-        figure = scatter_figure(points, factor, str(stat_label), correlation is not None)
+        figure = scatter_figure(points, factor, stat_label, correlation is not None)
     st.plotly_chart(figure, width="stretch")
     if len(points) < MIN_POINTS_FOR_TREND:
         st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")

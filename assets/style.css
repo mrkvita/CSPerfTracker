@@ -123,8 +123,10 @@ h2, h3,
   font-size: 1.7rem;
 }
 
-/* the daily-log card (controls, table and page controls) */
-.st-key-daily-log {
+/* panels: the daily-log card, the Stats page's stat cards and correlation graphs */
+.st-key-daily-log,
+.st-key-stats-panel,
+.st-key-graph-panel {
   border: 1px solid #3a2f7a !important;
   border-radius: 16px;
   background: rgba(21, 21, 39, 0.72);
