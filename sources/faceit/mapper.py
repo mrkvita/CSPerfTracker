@@ -101,6 +101,7 @@ def parse_match(item: Mapping[str, Any]) -> MatchRecord | None:
         return None
     adr = _to_float(stats.get("ADR"))
     hs_pct = _to_float(stats.get("Headshots %"))
+    rounds_won = _to_int(stats.get("Final Score"))  # my team's rounds, overtime included
     return MatchRecord(
         match_id=match_id.strip(),
         played_at=played_at,
@@ -115,4 +116,5 @@ def parse_match(item: Mapping[str, Any]) -> MatchRecord | None:
         rating=None,  # FACEIT has no rating
         kast=None,  # demos only
         source="faceit",
+        rounds_won=rounds_won if rounds_won is not None and 0 <= rounds_won <= rounds else None,
     )

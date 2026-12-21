@@ -61,6 +61,7 @@ class MatchRecord:            # one row per match I played
     rating: float | None      # Leetify rating, or my own from demos later; None from FACEIT
     kast: float | None        # demos only (later)
     source: str               # "faceit" | "leetify" | "demos"
+    rounds_won: int | None = None  # last field (it has a default); rounds my team won (FACEIT "Final Score"), the other team's = rounds - rounds_won
 
 @dataclass
 class DayRecord:              # one row per calendar day
@@ -120,7 +121,10 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   (expected in match stats: kills, deaths, assists, ADR, headshots %, K/D, K/R, result, map, rounds).
 - Not available: FACEIT Rating, RWS, KAST. Elo: store a snapshot of current Elo
   (player profile) on each refresh to track it over time.
-- Cache everything in SQLite; only fetch matches newer than the last stored one.
+- Cache everything in SQLite; only fetch matches newer than the last stored one. A source with no
+  `sync_state` row is read in full: a migration that adds a field to stored matches (schema v4,
+  `rounds_won`) clears that row, so the next refresh re-reads the history once.
+  The match score is `Final Score` (my team's rounds, overtime included); the other team's = `Rounds` - it.
 
 ### Leetify Public API (phase 3)
 - Docs: https://api-public-docs.cs-prod.leetify.com/ · key from https://leetify.com/app/developer
@@ -248,6 +252,7 @@ sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manua
                          # (every source gets its own folder)
 analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
 analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
+analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
 analysis/summary.py      # overall numbers: Stats page cards, Matches page table
 assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
 data/                    # SQLite file + local caches (gitignored)
@@ -261,8 +266,10 @@ tests/
 - **Stats** (default page): FACEIT-style stat cards (K/D, K/D/A, HS%, ...) with a date control; below it
   the correlation graphs: first the link summary (days compared, link, trust, the plain-words sentence),
   then health-metric dropdown, performance-metric dropdown, date range picker (on the right), then the chart
-  (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart opens a day
-  detail section (that day's performance + health metrics and a small graph).
+  (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart (either mode) opens a day
+  detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
+  green won / pink lost, left to right in play order, score and map under each bar); the page scrolls
+  to it on a click and it stays open until another day is clicked.
 - **Health**: summary cards over all days (days logged, avg sleep, avg mood, coffee days, workout
   time; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest

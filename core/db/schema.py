@@ -16,7 +16,7 @@ from core.db.connection import Connector
 # The version is kept in SQLite's `PRAGMA user_version` (0 = a database nobody has set up yet).
 # To change the schema: bump SCHEMA_VERSION, update `_SCHEMA` for new databases, and add the
 # migration for old ones to `_MIGRATIONS`.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # `_MIGRATIONS[n]` is the SQL that upgrades a version-n database to version n + 1.
 _ELO_SNAPSHOTS = """
@@ -53,9 +53,18 @@ _WORKOUTS_ALLOW_ZERO = "\n".join(
     )
 )
 
+# v4: the match score for the day detail graph. Stored matches have none, so the migration also
+# forgets when FACEIT was last synced: a source that was never synced is read in full
+# (core/refresh.py), which fills the score in once; afterwards refreshes are incremental again.
+_MATCH_SCORE = """
+ALTER TABLE matches ADD COLUMN rounds_won INTEGER CHECK (rounds_won >= 0);
+DELETE FROM sync_state WHERE source = 'faceit';
+"""
+
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2
     2: _WORKOUTS_ALLOW_ZERO,  # v3: 0-minute manual workouts for F3
+    3: _MATCH_SCORE,  # v4: match score for F6
 }
 
 _SCHEMA = (
@@ -75,6 +84,7 @@ CREATE TABLE IF NOT EXISTS matches (
     rating    REAL,
     kast      REAL,
     source    TEXT    NOT NULL,
+    rounds_won INTEGER CHECK (rounds_won >= 0),
     PRIMARY KEY (user_id, match_id)
 );
 CREATE INDEX IF NOT EXISTS idx_matches_user_played ON matches (user_id, played_at);
