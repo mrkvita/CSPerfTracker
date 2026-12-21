@@ -40,9 +40,19 @@ SCATTER_MODE = "Scatter"
 
 
 def pick_range(label: str, key: str, low: date, high: date) -> tuple[date, date] | None:
-    """A date range picker; None while only the first day is picked (it returns 1 date then)."""
+    """A date range picker; None while only the first day is picked (it returns 1 date then).
+
+    The bounds are part of the widget key: a keyed date_input keeps its stored value when the
+    bounds move, so after a refresh with newer matches it would still end on the old last day.
+    New bounds make a new widget with the full range as default.
+    """
     picked = st.date_input(
-        label, value=(low, high), min_value=low, max_value=high, key=key, format="YYYY-MM-DD"
+        label,
+        value=(low, high),
+        min_value=low,
+        max_value=high,
+        key=f"{key}-{low}-{high}",
+        format="YYYY-MM-DD",
     )
     if len(picked) != 2:
         st.caption("Pick the last day of the range.")
