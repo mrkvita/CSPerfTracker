@@ -53,9 +53,13 @@ _WORKOUTS_ALLOW_ZERO = "\n".join(
     )
 )
 
-# v4: the match score for the day detail graph. Old rows stay NULL until the next refresh
-# re-reads them (core/refresh.py).
-_MATCH_SCORE = "ALTER TABLE matches ADD COLUMN rounds_won INTEGER CHECK (rounds_won >= 0);"
+# v4: the match score for the day detail graph. Stored matches have none, so the migration also
+# forgets when FACEIT was last synced: a source that was never synced is read in full
+# (core/refresh.py), which fills the score in once; afterwards refreshes are incremental again.
+_MATCH_SCORE = """
+ALTER TABLE matches ADD COLUMN rounds_won INTEGER CHECK (rounds_won >= 0);
+DELETE FROM sync_state WHERE source = 'faceit';
+"""
 
 _MIGRATIONS: dict[int, str] = {
     1: _ELO_SNAPSHOTS,  # v2: Elo history for F2

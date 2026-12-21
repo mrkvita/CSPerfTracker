@@ -121,8 +121,9 @@ synced values only -> "suunto", both -> "merged" (an empty row keeps the writer'
   (expected in match stats: kills, deaths, assists, ADR, headshots %, K/D, K/R, result, map, rounds).
 - Not available: FACEIT Rating, RWS, KAST. Elo: store a snapshot of current Elo
   (player profile) on each refresh to track it over time.
-- Cache everything in SQLite; only fetch matches newer than the last stored one (exception: while
-  stored matches lack `rounds_won`, schema v4, the next refresh re-reads the whole history once).
+- Cache everything in SQLite; only fetch matches newer than the last stored one. A source with no
+  `sync_state` row is read in full: a migration that adds a field to stored matches (schema v4,
+  `rounds_won`) clears that row, so the next refresh re-reads the history once.
   The match score is `Final Score` (my team's rounds, overtime included); the other team's = `Rounds` - it.
 
 ### Leetify Public API (phase 3)

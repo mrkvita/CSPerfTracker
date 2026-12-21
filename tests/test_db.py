@@ -107,6 +107,10 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
         + "PRAGMA user_version = 3;"
     )
     conn.execute(
+        "INSERT INTO sync_state VALUES ('local', 'faceit', '2026-12-01T10:00:00Z'),"
+        " ('local', 'suunto', '2026-12-01T10:00:00Z')"
+    )
+    conn.execute(
         "INSERT INTO matches VALUES ('local', 'a', '2026-12-01T10:00:00Z', 'de_mirage', 20, 20, 10,"
         " 2, 80.0, 50.0, 1, NULL, NULL, 'faceit')"
     )
@@ -115,7 +119,10 @@ def test_v3_database_gets_the_match_score_column(tmp_path: Path) -> None:
     assert "rounds_won" not in _columns(path, "matches")
     with Database(path) as migrated:
         (stored,) = migrated.matches.list_all(USER)
-        assert stored.rounds_won is None  # old rows wait for the next refresh
+        assert stored.rounds_won is None  # old rows wait for the next refresh...
+        # ...which happens because FACEIT counts as never synced (other sources are left alone)
+        assert migrated.sync_state.get_last_sync(USER, "faceit") is None
+        assert migrated.sync_state.get_last_sync(USER, "suunto") is not None
         migrated.matches.upsert_many(USER, [make_match(rounds_won=13)])
     assert _user_version(path) == schema.SCHEMA_VERSION
 
