@@ -288,7 +288,9 @@ tests/
 
 ## Development process (Scrum-like)
 
-- Work is planned in `BACKLOG.md`: product backlog (features F1..), current sprint, Definition of Done.
+- Work is planned in `BACKLOG.md`: product backlog (features F1..), current sprint, planned sprints.
+  Only features and sprints live there; the process rules are in this section. Product owner = me,
+  Claude proposes and implements.
   That file replaces the old "build order"; the order of sources is still FACEIT → Suunto → Leetify → demos.
 - One feature branch per feature (`feature/<name>`), merged to `main` via PR. Never push work straight to `main`,
   except small planning commits (BACKLOG.md / CLAUDE.md).
@@ -298,6 +300,10 @@ tests/
   findings squeezed into one commit, so each fix can be read and reverted on its own. Run Ruff, mypy and
   pytest before each of these commits, then push.
 - The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).
+- Planning changes (reordering, new items, sprint goals) are small direct commits to `main`.
+- **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green, no secrets
+  or personal data in git, the security rules above respected, the code review run on the open PR, and the
+  findings I selected fixed, before merge.
 
 ## Open questions
 
