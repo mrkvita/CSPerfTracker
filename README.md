@@ -98,8 +98,9 @@ To turn it on, set in `.env`:
   which this adapter is ported from. They are not stored in this repository.
 
 Then press **Sync Suunto** in the sidebar. The first sync reads your whole history; after that it
-runs at most once a day. What you type in the Health table always wins over Suunto's values, and
-Suunto only fills what you left empty. The session key is cached in `data/` (gitignored).
+runs at most once a day. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
+has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
+without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
 Workouts are not synced yet.
 
 ## Development

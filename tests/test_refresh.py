@@ -249,13 +249,18 @@ def test_a_later_sync_asks_for_a_little_before_the_last_one(db: Database) -> Non
     assert db.sync_state.get_last_sync(USER, "suunto") == later
 
 
-def test_manual_times_survive_a_sync(db: Database) -> None:
+def test_synced_times_replace_manual_ones(db: Database) -> None:
     manual_wake = datetime(2026, 12, 14, 9, 30, tzinfo=PRAGUE)
     db.days.save_manual(USER, DayRecord(day=SLEEP_DAY, wake_time=manual_wake), {"wake_time"})
     sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
     stored = db.days.get(USER, SLEEP_DAY)
     assert stored is not None
-    assert (stored.wake_time, stored.sleep_quality, stored.source) == (manual_wake, 0.6, "merged")
+    assert (stored.wake_time, stored.sleep_quality, stored.source) == (
+        night().wake_time,
+        0.6,
+        "suunto",
+    )
+    assert db.days.manual_fields(USER, SLEEP_DAY) == frozenset()
 
 
 def test_failed_fetch_changes_nothing_and_can_be_repeated(db: Database) -> None:

@@ -303,7 +303,7 @@ def test_manual_values_round_trip(db: Database) -> None:
     assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min"}
 
 
-def test_sync_never_overwrites_manual_fields(db: Database) -> None:
+def test_sync_replaces_manual_times_but_never_manual_only_fields(db: Database) -> None:
     manual_bedtime = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
     db.days.save_manual(
         USER,
@@ -324,13 +324,15 @@ def test_sync_never_overwrites_manual_fields(db: Database) -> None:
     )
     stored = db.days.get(USER, DAY)
     assert stored is not None
-    assert (stored.mood, stored.coffee, stored.bedtime) == (4, True, manual_bedtime)
-    assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)  # gap filled
+    assert (stored.mood, stored.coffee) == (4, True)  # manual-only: Suunto has nothing for them
+    assert stored.bedtime == datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE)  # Suunto wins
+    assert stored.wake_time == datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
     assert stored.hrv_avg == 55.0
-    assert stored.source == "merged"
+    assert stored.source == "merged"  # mood and coffee are still manual
+    assert db.days.manual_fields(USER, DAY) == {"mood", "coffee"}  # bedtime now comes from Suunto
 
 
-def test_sleep_hours_follows_manual_times_not_the_sync(db: Database) -> None:
+def test_sleep_hours_follows_the_synced_times_over_manual_ones(db: Database) -> None:
     bed = datetime(2026, 11, 30, 22, 0, tzinfo=PRAGUE)
     wake = datetime(2026, 12, 1, 7, 0, tzinfo=PRAGUE)
     db.days.save_manual(
@@ -348,7 +350,7 @@ def test_sleep_hours_follows_manual_times_not_the_sync(db: Database) -> None:
             )
         ],
     )
-    assert _sleep_hours(db) == 9.0  # unchanged: the manual times protect it
+    assert _sleep_hours(db) == 7.5  # 23:30 -> 07:00 from the sync, never its own `sleep_hours`
 
 
 def test_sleep_hours_mixes_manual_and_synced_times(db: Database) -> None:
@@ -363,13 +365,12 @@ def test_sleep_hours_mixes_manual_and_synced_times(db: Database) -> None:
         [
             DayRecord(
                 day=DAY,
-                bedtime=datetime(2026, 11, 30, 23, 30, tzinfo=PRAGUE),
                 wake_time=datetime(2026, 12, 1, 6, 0, tzinfo=PRAGUE),
                 sleep_hours=6.5,
             )
         ],
     )
-    assert _sleep_hours(db) == 8.0  # manual bedtime 22:00 -> synced wake 06:00
+    assert _sleep_hours(db) == 8.0  # manual bedtime 22:00 kept (Suunto sent none) -> wake 06:00
 
 
 def test_sleep_hours_is_recomputed_when_a_time_is_cleared(db: Database) -> None:

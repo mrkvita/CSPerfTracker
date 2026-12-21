@@ -1,8 +1,9 @@
 """Facade for daily records: the operations the app needs, on top of the generic repository.
 
-Implements the merge rule from CLAUDE.md: per field, a manual value wins over Suunto, and Suunto
-fills gaps. The facade stores which fields were set by hand (`manual_fields`), so a later sync
-can never overwrite them. There is deliberately no plain "upsert a whole day" operation: the two
+Implements the merge rule from CLAUDE.md: per field, a value from Suunto wins over a manual one,
+and manual values stay wherever Suunto has none. The facade stores which fields were set by hand
+(`manual_fields`); a sync that brings a value for such a field replaces it and clears the mark.
+There is deliberately no plain "upsert a whole day" operation: the two
 write paths are `save_manual` (the form) and `merge_synced` (Suunto).
 
 `sleep_hours` is never taken from a caller: every write recomputes it from the stored bedtime and
@@ -41,6 +42,11 @@ _DERIVED_FIELDS = ("sleep_hours", "endurance_min", "strength_min")
 _SYNCABLE_FIELDS: tuple[str, ...] = tuple(
     f.name for f in fields(DayRecord) if f.name not in ("day", "source", *_DERIVED_FIELDS)
 )
+
+
+# Suunto has nothing for these (CLAUDE.md: "Coffee, mood and warm-up are manual-only"), so a sync
+# never replaces a value of them that was entered by hand.
+_MANUAL_ONLY_FIELDS = frozenset({"coffee", "mood", "warmup_min"})
 
 
 @dataclass
@@ -237,8 +243,8 @@ class DayFacade:
     def save_manual(self, user_id: str, record: DayRecord, field_names: Iterable[str]) -> None:
         """Save the values the user entered for `field_names`; other fields are left untouched.
 
-        A field saved with a value becomes protected from syncs. A field saved as None is
-        cleared and handed back to the sync.
+        A field saved with a value is marked manual (a later sync that has a value for it
+        replaces it). A field saved as None is cleared and handed back to the sync.
         """
         chosen = frozenset(field_names)
         unknown = chosen - MANUAL_FIELDS
@@ -264,10 +270,12 @@ class DayFacade:
             self._repo.upsert_many(user_id, [StoredDay(labelled, manual)])
 
     def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
-        """Merge days fetched from a source (Suunto): fills gaps, never touches manual fields.
+        """Merge days fetched from a source (Suunto): its values win over manual ones.
 
-        Only values the source actually has (not None) are written, so a sync can't blank
-        out data that is already stored.
+        Every value the source has (not None) is written, also over a manual one, and that field
+        is no longer marked manual (it now comes from the source). Fields the source has no value
+        for are left alone, so a sync can't blank out data that is already stored. Coffee, mood
+        and warm-up entered by hand are the exception: they are manual-only and never replaced.
         """
         with self._repo.transaction():
             for incoming in records:
@@ -278,13 +286,14 @@ class DayFacade:
                     record = _with_source(_with_sleep_hours(incoming), frozenset(), "suunto")
                     merged = StoredDay(record, frozenset())
                 else:
+                    protected = stored.manual_fields & _MANUAL_ONLY_FIELDS
                     changes = {
                         name: value
                         for name in _SYNCABLE_FIELDS
-                        if name not in stored.manual_fields
-                        and (value := getattr(incoming, name)) is not None
+                        if name not in protected and (value := getattr(incoming, name)) is not None
                     }
+                    manual = stored.manual_fields - changes.keys()
                     record = _with_sleep_hours(replace(stored.record, **changes))
-                    record = _with_source(record, stored.manual_fields, default="suunto")
-                    merged = StoredDay(record, stored.manual_fields)
+                    record = _with_source(record, manual, default="suunto")
+                    merged = StoredDay(record, manual)
                 self._repo.upsert_many(user_id, [merged])

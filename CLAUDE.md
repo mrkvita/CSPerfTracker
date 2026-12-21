@@ -34,8 +34,8 @@ Planning doc (more detail, sources): https://claude.ai/artifact/T6k7GjAhHFdqZh8r
   - workouts: **minutes + type**, where type is **endurance** or **strength** for now (more types later)
   - **Coffee, mood and warm-up are manual-only**: Suunto has nothing for them.
   - **Fall asleep time, wake-up time and workouts can all be fetched from Suunto.** The form
-    pre-fills them from Suunto when available and lets me correct or fill them in by hand
-    (manual overrides Suunto; see the merge rule below).
+    pre-fills them from Suunto when available and lets me fill them in by hand where Suunto has
+    nothing (Suunto overrides manual; see the merge rule below).
   - Food and drinks are **dropped** (no longer inputs).
 - Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**.
 - The manual daily form stays forever as the fallback / for other users if this is ever published.
@@ -95,9 +95,11 @@ class WorkoutRecord:          # one row per workout (a day can have several)
 
 `DayRecord.endurance_min` / `strength_min` are sums over that day's `WorkoutRecord`s.
 
-Merge rule: per field, a manual value wins over Suunto; Suunto fills gaps. Keep track of which
-fields were manually set so a later Suunto sync never overwrites them. For workouts, a day with
-manually entered workouts replaces that day's Suunto workouts instead of adding to them.
+Merge rule (decided on PR #8, reverses the first plan): per field, a value from Suunto wins over a
+manual one, and manual values stay wherever Suunto has none. A sync that brings a value for a field
+entered by hand replaces it and the field is no longer manual. Coffee, mood and warm-up are
+manual-only (Suunto has nothing for them), so a sync never touches them. For workouts the old rule
+stays until F9 decides it: a day with manually entered workouts replaces that day's Suunto workouts.
 Storage enforces this: `days.manual_fields` records which fields were entered by hand;
 `DayFacade.save_manual` / `merge_synced` and `WorkoutFacade.save_manual` / `merge_synced` are the
 only write paths (no plain "upsert a whole day"). A manual field saved as empty goes back to the sync.
@@ -313,8 +315,8 @@ tests/
   - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns; empty = not logged (shown
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
-  - The table is inside a form: Save writes only the fields that changed (those become manual,
-    protected from syncs). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
+  - The table is inside a form: Save writes only the fields that changed (those become manual; a
+    later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
     a clock time skipped by the spring DST change) saves nothing and lists the problems. Changing one
     workout total validates both (saving replaces the day's workouts). Changing page or page size discards unsaved edits.
   - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
