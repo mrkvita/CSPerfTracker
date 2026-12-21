@@ -104,6 +104,13 @@ def _clock_text(hours: float) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+def _value_text(value: float, clock: bool) -> str:
+    """A factor value for hover text: a clock time, a whole number (mood 3) or one decimal."""
+    if clock:
+        return _clock_text(value)
+    return f"{value:.0f}" if value == round(value) else f"{value:.1f}"
+
+
 def _clock_ticks(values: pd.Series) -> tuple[list[int], list[str]]:
     """Axis ticks on whole hours (every 2 h when the span is wide), labelled as clock times."""
     first, last = math.floor(values.min()), math.ceil(values.max())
@@ -121,6 +128,8 @@ def scatter_figure(points: pd.DataFrame, factor: Factor, stat: str, trend: bool)
         hover_data={"day": True, "shown": True, "factor": False, "stat": ":.1f"},
         labels={"factor": factor.label, "stat": stat, "shown": factor.label},
     )
+    # the trendline's own hover would show its internal formula and column names
+    figure.update_traces(hoverinfo="skip", selector={"mode": "lines"})
     if factor.clock:
         ticks, text = _clock_ticks(points["factor"])
         figure.update_xaxes(tickvals=ticks, ticktext=text)
@@ -191,7 +200,7 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
             if points.empty:
                 st.info(f"No day has both {factor.label} and {stat_label} in these dates yet.")
                 return
-            points["shown"] = points["factor"].map(_clock_text if factor.clock else "{:.1f}".format)
+            points["shown"] = [_value_text(v, factor.clock) for v in points["factor"]]
             correlation = pearson(points["factor"], points["stat"])
             _show_link(points, correlation, factor, stat_label)
         mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
