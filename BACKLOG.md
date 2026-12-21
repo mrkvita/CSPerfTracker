@@ -20,7 +20,7 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
   Done when: every manual factor can be graphed against every stat.
 - [x] **F6 Day detail**: clicking a day in the chart opens its detail section.
   Done when: matches the wireframe.
-- [ ] **F7 Lifestyle score**: scaling rules, weights, graph.
+- [x] **F7 Lifestyle score**: scaling rules, weights, graph.
   Rules decided (see "Analysis" in `CLAUDE.md`, formulas in `README.md`). To build: scoring module in
   `analysis/`, "Lifestyle score" entry in the health-metric dropdown, read-only "Day score" column in the
   Health table (read-only columns moved to the far right), tests for each scaling rule.

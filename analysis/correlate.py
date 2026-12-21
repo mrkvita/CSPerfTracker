@@ -1,6 +1,6 @@
 """Factors (what a day was like) and how they relate to a daily stat.
 
-The lifestyle score that combines the factors comes later (F7).
+The lifestyle score that combines the factors is in `analysis/lifestyle.py`.
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ class Factor:
 
 def _subject(condition: str) -> str:
     """The thing a condition talks about, for "No clear link between ... and your ADR"."""
-    for prefix in ("more ", "a later ", "a better "):
+    for prefix in ("more ", "a later ", "a better ", "a higher "):
         if condition.startswith(prefix):
             return condition.removeprefix(prefix)
     return condition
