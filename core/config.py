@@ -19,6 +19,8 @@ DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "csperftracker.sqlite"
 # Time zone that stored instants are shown in (the DB itself stores UTC, see core/db/timestamps.py).
 LOCAL_TIMEZONE = "Europe/Prague"
 
+_TRUE = frozenset({"1", "true", "yes", "on"})
+
 # Single-user for now. Every user-owned table already carries user_id (see core/db/schema.py).
 DEFAULT_USER_ID = "local"
 
@@ -29,6 +31,7 @@ class Settings:
     faceit_nickname: str = ""
     leetify_api_key: str = field(default="", repr=False)
     steam64_id: str = ""
+    suunto_enabled: bool = False  # private opt-in, off by default (CLAUDE.md, "Suunto")
     suunto_email: str = ""
     suunto_password: str = field(default="", repr=False)
     # Constants of Suunto's private app backend (see sources/suunto/totp.py); kept out of git.
@@ -57,6 +60,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         faceit_nickname=get("FACEIT_NICKNAME"),
         leetify_api_key=get("LEETIFY_API_KEY"),
         steam64_id=get("STEAM64_ID"),
+        suunto_enabled=get("SUUNTO_ENABLED").lower() in _TRUE,
         suunto_email=get("SUUNTO_EMAIL"),
         suunto_password=get("SUUNTO_PASSWORD"),
         suunto_totp_part1=get("SUUNTO_TOTP_PART1"),

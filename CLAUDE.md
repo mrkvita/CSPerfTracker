@@ -262,7 +262,8 @@ core/config.py           # all env / .env access, Settings dataclass
 core/db/                 # storage: generic Repository[T] + TableSpec (repository.py), one facade per
                          # entity in facades/ (match_/day_/workout_/elo_/sync_state_facade.py),
                          # database.py (wiring), connection.py (the one connection), schema.py
-core/refresh.py          # refresh use case: any MatchSource (+ optional EloSource) -> DB, source-agnostic
+core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (MatchSource + optional EloSource -> DB),
+                         # sync_days (DaySource -> DB via merge_synced, at most once a day)
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
 core/theme.py            # injects assets/style.css (static file; called from app.py)
@@ -271,7 +272,9 @@ sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (pa
                          # source.py (FaceitSource, implements MatchSource + EloSource)
 sources/manual/          # package: row.py (DayRow), mapper.py (row -> DayRecord/WorkoutRecord),
                          # parsing.py (typed clock times), validation.py
-sources/leetify.py  sources/suunto.py   # become packages like faceit/ and manual/ when built
+sources/suunto/          # adapter package: client.py (HTTP, login, cached session key), totp.py, mapper.py
+                         # (sleep export -> DayRecords), source.py (SuuntoSource, implements DaySource)
+sources/leetify.py       # becomes a package like faceit/ and manual/ when built
                          # (every source gets its own folder)
 analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pearson + plain-words sentence
 analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
@@ -321,7 +324,9 @@ tests/
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - No settings page for now.
 
-`.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`.
+`.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_ENABLED` (false by default; the sidebar
+"Sync Suunto" button only exists when true), `SUUNTO_EMAIL`, `SUUNTO_PASSWORD`, `SUUNTO_TOTP_PART1`,
+`SUUNTO_TOTP_PART2`, `SUUNTO_TOTP_XOR_KEY` (the wrapper's constants, kept out of git).
 `requirements.txt`: streamlit, pandas, plotly, statsmodels, requests, python-dotenv.
 
 ## Development process (Scrum-like)

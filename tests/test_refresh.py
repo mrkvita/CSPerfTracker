@@ -1,14 +1,14 @@
 import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from analysis.summary import summarize
 from core.db import Database
-from core.models import MatchRecord
-from core.refresh import refresh_matches
+from core.models import DayRecord, MatchRecord, WorkoutRecord
+from core.refresh import DAY_SYNC_OVERLAP, refresh_matches, sync_days
 
 USER = "local"
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
@@ -188,3 +188,88 @@ def test_summary_handles_missing_values_and_no_deaths() -> None:
     summary = summarize([match("a", 10, deaths=0, adr=None, hs_pct=None)])
     assert summary is not None
     assert (summary.kd, summary.adr, summary.hs_pct) == (None, None, None)
+
+
+class FakeDaySource:
+    def __init__(self, days: list[DayRecord], workouts: list[WorkoutRecord] | None = None) -> None:
+        self.days = days
+        self.workouts = workouts or []
+        self.since: list[datetime | None] = []
+
+    def fetch_days(self, since: datetime | None) -> tuple[list[DayRecord], list[WorkoutRecord]]:
+        self.since.append(since)
+        return self.days, self.workouts
+
+
+SLEEP_DAY = date(2026, 12, 14)
+
+
+def night(**overrides: object) -> DayRecord:
+    fields: dict[str, object] = {
+        "day": SLEEP_DAY,
+        "bedtime": datetime(2026, 12, 13, 23, 0, tzinfo=PRAGUE),
+        "wake_time": datetime(2026, 12, 14, 7, 0, tzinfo=PRAGUE),
+        "sleep_quality": 0.6,
+        "source": "suunto",
+    }
+    fields.update(overrides)
+    return DayRecord(**fields)  # type: ignore[arg-type]
+
+
+def test_first_day_sync_reads_everything_and_stores_it(db: Database) -> None:
+    source = FakeDaySource([night()])
+    result = sync_days(db, source, "suunto", USER, NOW)
+    assert (result.days, result.skipped_until) == (1, None)
+    assert source.since == [None]
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None
+    assert (stored.sleep_quality, stored.sleep_hours, stored.source) == (0.6, 8.0, "suunto")
+    assert db.sync_state.get_last_sync(USER, "suunto") == NOW
+
+
+def test_a_second_sync_within_a_day_does_nothing(db: Database) -> None:
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    source = FakeDaySource([night(sleep_quality=0.9)])
+    result = sync_days(db, source, "suunto", USER, NOW + timedelta(hours=23))
+    assert result.skipped_until == NOW + timedelta(days=1)
+    assert source.since == []  # the source was not even asked
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None and stored.sleep_quality == 0.6
+
+
+def test_a_later_sync_asks_for_a_little_before_the_last_one(db: Database) -> None:
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    later = NOW + timedelta(days=1)
+    source = FakeDaySource([night(sleep_quality=0.9)])
+    result = sync_days(db, source, "suunto", USER, later)
+    assert (result.skipped_until, result.days) == (None, 1)
+    assert source.since == [NOW - DAY_SYNC_OVERLAP]
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None and stored.sleep_quality == 0.9
+    assert db.sync_state.get_last_sync(USER, "suunto") == later
+
+
+def test_manual_times_survive_a_sync(db: Database) -> None:
+    manual_wake = datetime(2026, 12, 14, 9, 30, tzinfo=PRAGUE)
+    db.days.save_manual(USER, DayRecord(day=SLEEP_DAY, wake_time=manual_wake), {"wake_time"})
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None
+    assert (stored.wake_time, stored.sleep_quality, stored.source) == (manual_wake, 0.6, "merged")
+
+
+def test_failed_fetch_changes_nothing_and_can_be_repeated(db: Database) -> None:
+    class Failing:
+        def fetch_days(self, since: datetime | None) -> tuple[list[DayRecord], list[WorkoutRecord]]:
+            raise RuntimeError("down")
+
+    with pytest.raises(RuntimeError):
+        sync_days(db, Failing(), "suunto", USER, NOW)
+    assert db.sync_state.get_last_sync(USER, "suunto") is None
+    assert sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW).days == 1
+
+
+def test_synced_workouts_are_stored_per_day(db: Database) -> None:
+    workout = WorkoutRecord(SLEEP_DAY, "endurance", 40, "suunto")
+    sync_days(db, FakeDaySource([night()], [workout]), "suunto", USER, NOW)
+    assert db.workouts.list_range(USER, SLEEP_DAY, SLEEP_DAY) == [workout]

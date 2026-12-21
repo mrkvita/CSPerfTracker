@@ -46,3 +46,10 @@ def test_suunto_totp_constants_are_read_and_hidden_from_repr() -> None:
     )
     assert (settings.suunto_totp_part1, settings.suunto_totp_xor_key) == ("p1-secret", "xor-secret")
     assert "secret" not in repr(settings)
+
+
+def test_suunto_is_off_unless_enabled() -> None:
+    assert load_settings({}).suunto_enabled is False
+    assert load_settings({"SUUNTO_ENABLED": "false"}).suunto_enabled is False
+    assert load_settings({"SUUNTO_ENABLED": " True "}).suunto_enabled is True
+    assert load_settings({"SUUNTO_ENABLED": "1"}).suunto_enabled is True

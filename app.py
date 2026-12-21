@@ -10,12 +10,15 @@ from datetime import UTC, datetime
 import streamlit as st
 
 from core.markdown import literal
-from core.refresh import refresh_matches
+from core.refresh import refresh_matches, sync_days
 from core.runtime import get_database, get_settings
 from core.theme import apply_theme
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
+from sources.suunto import SuuntoClient, SuuntoError, SuuntoSource
+from sources.suunto.totp import TotpConstants
 
 FACEIT = "faceit"
+SUUNTO = "suunto"
 
 
 def refresh_faceit() -> None:
@@ -36,6 +39,37 @@ def refresh_faceit() -> None:
         st.sidebar.success(f"{result.new_matches} new matches.")
 
 
+def sync_suunto() -> None:
+    """Sidebar button action: pull sleep from Suunto (at most once a day) into the health log."""
+    settings = get_settings()
+    constants = TotpConstants(
+        settings.suunto_totp_part1, settings.suunto_totp_part2, settings.suunto_totp_xor_key
+    )
+    try:
+        with (
+            st.spinner("Fetching Suunto data..."),
+            SuuntoClient(
+                settings.suunto_email,
+                settings.suunto_password,
+                constants,
+                session_file=settings.db_path.parent / "suunto_session.json",
+            ) as client,
+        ):
+            result = sync_days(
+                get_database(), SuuntoSource(client), SUUNTO, settings.user_id, datetime.now(UTC)
+            )
+    except SuuntoError as exc:  # no secrets in it, but part of it comes from Suunto: not Markdown
+        st.sidebar.error(literal(str(exc)))
+    else:
+        if result.skipped_until is not None:
+            until = result.skipped_until.astimezone()
+            st.sidebar.info(
+                f"Suunto was synced recently. Next sync possible {until:%Y-%m-%d %H:%M}."
+            )
+        else:
+            st.sidebar.success(f"{result.days} days from Suunto.")
+
+
 st.set_page_config(page_title="CS2 performance tracker", layout="wide")
 get_database()  # shared setup: DB is ready before any page runs
 apply_theme()
@@ -46,6 +80,12 @@ with st.sidebar:
     last_sync = get_database().sync_state.get_last_sync(get_settings().user_id, FACEIT)
     if last_sync:
         st.caption(f"Last refresh: {last_sync:%Y-%m-%d %H:%M}")
+    if get_settings().suunto_enabled:
+        if st.button("Sync Suunto", width="stretch"):
+            sync_suunto()
+        last_suunto = get_database().sync_state.get_last_sync(get_settings().user_id, SUUNTO)
+        if last_suunto:
+            st.caption(f"Last Suunto sync: {last_suunto.astimezone():%Y-%m-%d %H:%M}")
 
 pages = [
     st.Page("views/stats.py", title="Stats", icon=":material/query_stats:", default=True),
