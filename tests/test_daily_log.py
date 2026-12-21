@@ -1,0 +1,135 @@
+from collections.abc import Iterator
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from core.daily_log import load_rows, save_rows
+from core.db import Database
+from core.models import DayRecord, WorkoutRecord
+from sources.manual import DayRow, ManualInputError
+
+USER = "u1"
+DAY = date(2026, 3, 10)
+PRAGUE = ZoneInfo("Europe/Prague")
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Iterator[Database]:
+    with Database(tmp_path / "t.sqlite") as database:
+        yield database
+
+
+def _save(db: Database, after: DayRow) -> int:
+    before = load_rows(db, USER, after.day, after.day)
+    return save_rows(db, USER, before, [after])
+
+
+def test_load_rows_has_every_day_newest_first(db: Database) -> None:
+    rows = load_rows(db, USER, DAY - timedelta(days=2), DAY)
+    assert [r.day for r in rows] == [DAY, DAY - timedelta(days=1), DAY - timedelta(days=2)]
+    assert all(r == DayRow(r.day) for r in rows)
+
+
+def test_a_day_can_be_entered_and_persists(db: Database) -> None:
+    row = DayRow(DAY, time(23, 30), time(7, 0), True, 4, 20, 40, 30)
+    assert _save(db, row) == 1
+    assert load_rows(db, USER, DAY, DAY) == [row]
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert stored.sleep_hours == 7.5
+    assert (stored.endurance_min, stored.strength_min) == (40, 30)
+    assert db.days.manual_fields(USER, DAY) == {
+        "bedtime",
+        "wake_time",
+        "coffee",
+        "mood",
+        "warmup_min",
+    }
+
+
+def test_nothing_changed_saves_nothing(db: Database) -> None:
+    before = load_rows(db, USER, DAY, DAY)
+    assert save_rows(db, USER, before, before) == 0
+    assert db.days.get(USER, DAY) is None
+
+
+def test_only_changed_fields_become_manual(db: Database) -> None:
+    db.days.merge_synced(
+        USER,
+        [
+            DayRecord(
+                day=DAY,
+                bedtime=datetime(2026, 3, 9, 23, 0, tzinfo=PRAGUE),
+                wake_time=datetime(2026, 3, 10, 6, 0, tzinfo=PRAGUE),
+                hrv_avg=55.0,
+            )
+        ],
+    )
+    before = load_rows(db, USER, DAY, DAY)[0]
+    assert _save(db, DayRow(DAY, before.bedtime, before.wake_time, coffee=False)) == 1
+    assert db.days.manual_fields(USER, DAY) == {"coffee"}  # the synced times stay unprotected
+
+
+def test_editing_a_time_saves_both_as_one_night(db: Database) -> None:
+    assert _save(db, DayRow(DAY, time(23, 0), time(7, 0))) == 1
+    assert db.days.manual_fields(USER, DAY) == {"bedtime", "wake_time"}
+    assert _save(db, DayRow(DAY, time(23, 0), time(6, 0))) == 1
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert stored.sleep_hours == 7.0
+
+
+def test_invalid_rows_save_nothing(db: Database) -> None:
+    other = date(2026, 3, 11)
+    before = load_rows(db, USER, DAY, other)
+    after = [DayRow(other, mood=3), DayRow(DAY, mood=9, warmup_min=-1)]
+    with pytest.raises(ManualInputError) as caught:
+        save_rows(db, USER, before, after)
+    assert len(caught.value.errors) == 2
+    assert db.days.list_range(USER, DAY, other) == []
+
+
+def test_manual_workouts_replace_the_days_synced_ones(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+    _save(db, DayRow(DAY, endurance_min=60, strength_min=30))
+    assert [(w.type, w.minutes, w.source) for w in db.workouts.list_range(USER, DAY, DAY)] == [
+        ("endurance", 60, "manual"),
+        ("strength", 30, "manual"),
+    ]
+
+
+def test_clearing_workouts_removes_them(db: Database) -> None:
+    _save(db, DayRow(DAY, endurance_min=60))
+    _save(db, DayRow(DAY, endurance_min=None))
+    assert db.workouts.list_range(USER, DAY, DAY) == []
+
+
+def test_a_zero_typed_over_a_synced_workout_survives_the_next_sync(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+    assert _save(db, DayRow(DAY, endurance_min=0, strength_min=0)) == 1
+    assert (
+        db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+        is False
+    )
+    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=0)]
+
+
+def test_clearing_the_zero_hands_the_day_back_to_the_sync(db: Database) -> None:
+    db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+    _save(db, DayRow(DAY, endurance_min=0, strength_min=0))
+    _save(db, DayRow(DAY, endurance_min=None, strength_min=None))
+    assert db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+
+
+def test_editing_one_workout_total_validates_the_other(db: Database) -> None:
+    db.workouts.merge_synced(
+        USER,
+        DAY,
+        [WorkoutRecord(DAY, "endurance", 400, "suunto")] * 2,  # 800 min in total
+    )
+    before = load_rows(db, USER, DAY, DAY)
+    with pytest.raises(ManualInputError, match="Endurance minutes"):
+        save_rows(db, USER, before, [DayRow(DAY, endurance_min=800, strength_min=30)])
+    assert all(w.source == "suunto" for w in db.workouts.list_range(USER, DAY, DAY))

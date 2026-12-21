@@ -1,7 +1,7 @@
 import sqlite3
 import threading
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -611,7 +611,7 @@ def test_sync_state(db: Database) -> None:
 def test_save_manual_workouts_is_atomic(db: Database) -> None:
     original = [_suunto(DAY, "endurance", 40)]
     db.workouts.merge_synced(USER, DAY, original)
-    invalid = [_manual(DAY, "strength", 30), _manual(DAY, "strength", 0)]
+    invalid = [_manual(DAY, "strength", 30), _manual(DAY, "strength", -1)]
     with pytest.raises(sqlite3.IntegrityError):
         db.workouts.save_manual(USER, DAY, invalid)
     assert db.workouts.list_range(USER, DAY, DAY) == original  # delete was rolled back
@@ -640,3 +640,73 @@ def test_upsert_requires_a_key() -> None:
     repo = Repository(Connector(Path(":memory:")), WORKOUT_SPEC)
     with pytest.raises(RuntimeError, match="no key"):
         repo.upsert_many(USER, [])
+
+
+def test_earliest_match_is_read_without_loading_all(db: Database) -> None:
+    assert db.matches.earliest_played_at(USER) is None
+    early, late = make_match("m1", hour=9), make_match("m2", hour=21)
+    db.matches.upsert_many(USER, [late, early])
+    assert db.matches.earliest_played_at(USER) == early.played_at
+
+
+def test_sleep_hours_is_real_elapsed_time_across_dst(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    spring, autumn = date(2026, 3, 29), date(2026, 10, 25)  # the nights the clocks change
+    for day, hours in ((spring, 7.0), (autumn, 9.0)):
+        record = DayRecord(
+            day=day,
+            bedtime=datetime.combine(day - timedelta(days=1), time(23, 0), tzinfo=prague),
+            wake_time=datetime.combine(day, time(7, 0), tzinfo=prague),
+        )
+        db.days.save_manual(USER, record, ["bedtime", "wake_time"])
+        stored = db.days.get(USER, day)
+        assert stored is not None
+        assert stored.sleep_hours == hours
+
+
+def test_wake_before_bedtime_in_real_time_is_refused_across_dst(db: Database) -> None:
+    prague = ZoneInfo("Europe/Prague")
+    day = date(2026, 3, 29)
+    record = DayRecord(  # 03:10 (CEST) is 01:10 UTC, before 02:50 CET = 01:50 UTC
+        day=day,
+        bedtime=datetime(2026, 3, 29, 2, 50, tzinfo=prague),
+        wake_time=datetime(2026, 3, 29, 3, 10, tzinfo=prague),
+    )
+    with pytest.raises(ValueError, match="after bedtime"):
+        db.days.save_manual(USER, record, ["bedtime", "wake_time"])
+
+
+def test_zero_minute_workout_is_stored_and_counts_as_logged(db: Database) -> None:
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 0)])
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (0, 0)
+    assert db.workouts.merge_synced(USER, DAY, [_suunto(DAY, "endurance", 60)]) is False
+
+
+def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -> None:
+    path = tmp_path / "v2.sqlite"
+    Database(path).close()
+    conn = sqlite3.connect(path)
+    conn.executescript(  # turn it back into a version 2 database: the old workouts table
+        """
+        DROP INDEX idx_workouts_user_day;
+        DROP TABLE workouts;
+        CREATE TABLE workouts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, day TEXT NOT NULL,
+            type TEXT NOT NULL, minutes INTEGER NOT NULL CHECK (minutes > 0),
+            source TEXT NOT NULL
+        );
+        CREATE INDEX idx_workouts_user_day ON workouts (user_id, day);
+        INSERT INTO workouts (user_id, day, type, minutes, source)
+            VALUES ('local', '2026-12-01', 'endurance', 45, 'suunto');
+        PRAGMA user_version = 2;
+        """
+    )
+    conn.close()
+    with Database(path) as migrated:
+        assert [(w.type, w.minutes) for w in migrated.workouts.list_range(USER, DAY, DAY)] == [
+            ("endurance", 45)
+        ]
+        migrated.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 0)])  # now allowed
+    assert _user_version(path) == schema.SCHEMA_VERSION
