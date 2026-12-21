@@ -304,6 +304,7 @@ analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo
 analysis/lifestyle.py     # lifestyle score: scaling rules, WEIGHTS, lifestyle_scores() (F7)
 analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
 analysis/summary.py      # overall numbers: Stats page cards, Matches page table
+analysis/format.py       # text formats shared by pages (duration_text: "45 min", "1.5 h")
 assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
@@ -320,8 +321,9 @@ tests/
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
   green won / pink lost, left to right in play order, score and map under each bar); the page scrolls
   to it on a click and it stays open until another day is clicked.
-- **Health**: summary cards over all days in two rows of three (days logged, avg sleep, avg mood,
-  coffee days, workout time, avg day score; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
+- **Health**: summary cards over the days on the page shown (so they follow "Days per page", the page and "Hide
+  empty days") in two rows of three (days logged, avg sleep, avg mood,
+  coffee days, workout time as minutes under an hour and hours with a decimal after, avg day score; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
   first, paged; page controls under it), the Save button and fading messages under that.
   Columns are the manual inputs (fall asleep, wake-up, sleep duration, coffee, workouts, mood, warm-up
