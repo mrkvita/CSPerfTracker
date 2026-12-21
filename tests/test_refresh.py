@@ -278,3 +278,32 @@ def test_synced_workouts_are_stored_per_day(db: Database) -> None:
     workout = WorkoutRecord(SLEEP_DAY, "endurance", 40, "suunto")
     sync_days(db, FakeDaySource([night()], [workout]), "suunto", USER, NOW)
     assert db.workouts.list_range(USER, SLEEP_DAY, SLEEP_DAY) == [workout]
+
+
+class WindowedDaySource(FakeDaySource):
+    """Like the real source: only days from the day of `since` onwards."""
+
+    def fetch_days(self, since: datetime | None) -> tuple[list[DayRecord], list[WorkoutRecord]]:
+        self.since.append(since)
+        return [d for d in self.days if since is None or d.day >= since.date()], []
+
+
+def test_a_cleared_day_is_refilled_even_when_it_is_older_than_the_window(db: Database) -> None:
+    old = date(2026, 12, 2)
+    source = WindowedDaySource([night(day=old, sleep_quality=0.7), night()])
+    sync_days(db, source, "suunto", USER, NOW)
+    db.days.save_manual(USER, DayRecord(day=old), {"bedtime", "wake_time"})  # cleared by hand
+    cleared = db.days.get(USER, old)
+    assert cleared is not None and cleared.bedtime is None
+    sync_days(db, source, "suunto", USER, NOW + timedelta(days=1))
+    refilled = db.days.get(USER, old)
+    assert refilled is not None and refilled.bedtime is not None
+    assert source.since[-1] is not None and source.since[-1].date() == old
+
+
+def test_days_before_the_first_suunto_day_do_not_widen_the_window(db: Database) -> None:
+    db.days.save_manual(USER, DayRecord(day=date(2025, 1, 5), mood=3), {"mood"})  # no watch yet
+    source = WindowedDaySource([night()])
+    sync_days(db, source, "suunto", USER, NOW)
+    sync_days(db, source, "suunto", USER, NOW + timedelta(days=1))
+    assert source.since[-1] == NOW + timedelta(days=1) - DAY_SYNC_OVERLAP - timedelta(days=1)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
+from core.config import LOCAL_TIMEZONE
 from core.db import Database
 from sources.base import DaySource, EloSource, MatchSource
 
@@ -62,10 +64,29 @@ def sync_days(
     last = db.sync_state.get_last_sync(user_id, source_name)
     if last is not None and now - last < MIN_DAY_SYNC_INTERVAL:
         return DaySyncResult(skipped_until=last + MIN_DAY_SYNC_INTERVAL, days=0)
-    days, workouts = source.fetch_days(None if last is None else last - DAY_SYNC_OVERLAP)
+    days, workouts = source.fetch_days(None if last is None else _sync_start(db, user_id, last))
     with db.transaction():
         db.days.merge_synced(user_id, days)
         for day in sorted({w.day for w in workouts}):
             db.workouts.merge_synced(user_id, day, [w for w in workouts if w.day == day])
         db.sync_state.set_last_sync(user_id, source_name, now)
     return DaySyncResult(skipped_until=None, days=len(days))
+
+
+def _sync_start(db: Database, user_id: str, last: datetime) -> datetime:
+    """Where a sync reads from: a little before the last one, or earlier if a day since the first
+    Suunto day lacks fall asleep or wake-up (e.g. the user cleared it by hand), so it is refilled.
+    """
+    start = last - DAY_SYNC_OVERLAP
+    stored = db.days.list_range(user_id, date(2000, 1, 1), date(2100, 1, 1))
+    first_synced = min((d.day for d in stored if d.source in ("suunto", "merged")), default=None)
+    if first_synced is None:
+        return start
+    gaps = [
+        d.day
+        for d in stored
+        if d.day >= first_synced and (d.bedtime is None or d.wake_time is None)
+    ]
+    if not gaps:
+        return start
+    return min(start, datetime.combine(min(gaps), time.min, tzinfo=ZoneInfo(LOCAL_TIMEZONE)))
