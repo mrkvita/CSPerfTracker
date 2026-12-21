@@ -269,8 +269,9 @@ tests/
     as "None"). Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
   - The table is inside a form: Save writes only the fields that changed (those become manual,
-    protected from syncs). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h)
-    saves nothing and lists the problems. Changing page or page size discards unsaved edits.
+    protected from syncs). Invalid input (mood 1..5, warm-up 0..240, workout 0..600 min, sleep > 16 h,
+    a clock time skipped by the spring DST change) saves nothing and lists the problems. Changing one
+    workout total validates both (saving replaces the day's workouts). Changing page or page size discards unsaved edits.
   - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
     would have to be rebuilt on every change, which breaks editing other columns (tried, dropped).
   - "Saved" / "Nothing changed" fade out by themselves (`flash-*` keys + CSS); errors stay.

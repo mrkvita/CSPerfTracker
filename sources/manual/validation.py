@@ -58,9 +58,9 @@ def validate(row: DayRow, changed: frozenset[str]) -> list[str]:
         errors.append(_range_error("Mood", row.mood, *MOOD_RANGE))
     if "warmup_min" in changed:
         errors.append(_range_error("Warm-up minutes", row.warmup_min, 0, MAX_WARMUP_MIN))
-    if "endurance_min" in changed:
+    if changed & set(WORKOUT_FIELDS):
+        # both totals: saving replaces the day's workouts, so the unchanged one is saved too
         errors.append(_range_error("Endurance minutes", row.endurance_min, 0, MAX_WORKOUT_MIN))
-    if "strength_min" in changed:
         errors.append(_range_error("Strength minutes", row.strength_min, 0, MAX_WORKOUT_MIN))
     if changed & set(SLEEP_FIELDS):
         errors.extend(_sleep_errors(row))

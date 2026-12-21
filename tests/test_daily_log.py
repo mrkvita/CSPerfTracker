@@ -120,3 +120,14 @@ def test_clearing_the_zero_hands_the_day_back_to_the_sync(db: Database) -> None:
     _save(db, DayRow(DAY, endurance_min=0, strength_min=0))
     _save(db, DayRow(DAY, endurance_min=None, strength_min=None))
     assert db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+
+def test_editing_one_workout_total_validates_the_other(db: Database) -> None:
+    db.workouts.merge_synced(
+        USER,
+        DAY,
+        [WorkoutRecord(DAY, "endurance", 400, "suunto")] * 2,  # 800 min in total
+    )
+    before = load_rows(db, USER, DAY, DAY)
+    with pytest.raises(ManualInputError, match="Endurance minutes"):
+        save_rows(db, USER, before, [DayRow(DAY, endurance_min=800, strength_min=30)])
+    assert all(w.source == "suunto" for w in db.workouts.list_range(USER, DAY, DAY))

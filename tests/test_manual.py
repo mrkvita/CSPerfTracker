@@ -120,7 +120,9 @@ def test_late_night_sleep_belongs_to_the_wake_up_day() -> None:
         == []
     )
 
+
 SPRING = date(2026, 3, 29)  # clocks go 02:00 -> 03:00
+AUTUMN = date(2026, 10, 25)  # clocks go 03:00 -> 02:00
 
 
 def test_sleep_over_the_spring_change_is_checked_in_real_time() -> None:
@@ -145,3 +147,10 @@ def test_a_time_skipped_by_the_spring_change_is_rejected() -> None:
 def test_a_skipped_time_is_not_a_problem_if_the_sleep_is_not_edited() -> None:
     row = DayRow(SPRING, bedtime=time(2, 50), mood=3)
     assert validate(row, frozenset({"mood"})) == []
+
+
+def test_changing_one_workout_total_checks_both() -> None:
+    row = DayRow(DAY, endurance_min=720, strength_min=30)  # 720 came from a sync
+    errors = validate(row, frozenset({"strength_min"}))
+    assert len(errors) == 1
+    assert "Endurance minutes" in errors[0]
