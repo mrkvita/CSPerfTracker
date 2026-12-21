@@ -187,6 +187,19 @@ STRENGTH: frozenset[Activity] = frozenset(
 )
 
 
+# Hikes can really last a whole day, so the 600-minute "recording left running" limit
+# (see mapper.py) does not apply to them. Trekking is Suunto's name for a longer hike.
+NO_DURATION_LIMIT: frozenset[Activity] = frozenset({Activity.HIKING, Activity.TREKKING})
+
+
+def has_duration_limit(activity_id: int) -> bool:
+    """Whether a workout of this activity is dropped when it is implausibly long."""
+    try:
+        return Activity(activity_id) not in NO_DURATION_LIMIT
+    except ValueError:
+        return True
+
+
 def workout_type(activity_id: int) -> str | None:
     """`"endurance"`, `"strength"`, or None for an activity that doesn't count (or isn't known)."""
     try:

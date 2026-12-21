@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 from core.config import LOCAL_TIMEZONE
 from core.models import DayRecord, WorkoutRecord
 from sources.manual.validation import MAX_WORKOUT_MIN
-from sources.suunto.activities import activity_name, workout_type
+from sources.suunto.activities import activity_name, has_duration_limit, workout_type
 
 _LOCAL = ZoneInfo(LOCAL_TIMEZONE)
 _MAX_SLEEP = timedelta(hours=24)  # anything longer is not a night's sleep: treated as bad data
@@ -134,7 +134,7 @@ def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
 
     Activities that don't count as endurance or strength (see `activities.py`) are skipped and
     counted by name, as are workouts shorter than a minute or longer than the manual limit (a
-    recording left running). Malformed entries are dropped without a trace, as in the sleep export.
+    recording left running; hikes and treks are exempt from the limit). Malformed entries are dropped without a trace, as in the sleep export.
     """
     result = WorkoutParse()
     seen: set[str] = set()
@@ -158,7 +158,7 @@ def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
         minutes = round(seconds / 60)
         if minutes < 1:
             result.skipped["shorter than a minute"] += 1
-        elif minutes > MAX_WORKOUT_MIN:
+        elif minutes > MAX_WORKOUT_MIN and has_duration_limit(activity):
             result.skipped[f"longer than {MAX_WORKOUT_MIN} minutes"] += 1
         else:
             result.workouts.append(WorkoutRecord(started.date(), kind, minutes, "suunto"))

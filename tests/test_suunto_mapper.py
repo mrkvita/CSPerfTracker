@@ -240,6 +240,13 @@ def test_workouts_shorter_than_a_minute_or_beyond_the_manual_limit_are_skipped()
     assert dict(result.skipped) == {"shorter than a minute": 1, "longer than 600 minutes": 1}
 
 
+def test_hikes_and_treks_may_exceed_the_duration_limit() -> None:
+    long = 846 * 60.0
+    result = parse_workouts([workout(11, long), workout(70, long), workout(1, long)])
+    assert [(w.type, w.minutes) for w in result.workouts] == [("endurance", 846)] * 2
+    assert dict(result.skipped) == {"longer than 600 minutes": 1}
+
+
 def test_a_workout_seen_twice_counts_once() -> None:
     item = workout(1)
     assert len(parse_workouts([item, item]).workouts) == 1
