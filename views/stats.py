@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.express as px
@@ -33,6 +34,7 @@ from analysis.daily_stats import ELO_CHANGE, daily_stats
 from analysis.day_detail import day_from_points, health_cards, matches_on
 from analysis.lifestyle import SCORE_LABEL, lifestyle_scores
 from analysis.summary import summarize
+from core.config import LOCAL_TIMEZONE
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
 from core.runtime import get_database, get_settings
@@ -233,8 +235,10 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
         stat = {day: v for day, v in by_stat[stat_label].items() if first <= day <= last}
         user_id = get_settings().user_id
         if factor_label == SCORE_LABEL:
-            # the score needs the whole history (usual times, min-max), not just the picked range
-            scores = lifestyle_scores(get_database().days.list_range(user_id, date.min, high))
+            # the score needs the whole history up to today (usual times, min-max), as on the Health
+            # page, so a day has the same score on both pages
+            today = datetime.now(ZoneInfo(LOCAL_TIMEZONE)).date()
+            scores = lifestyle_scores(get_database().days.list_range(user_id, date.min, today))
             factor = Factor(SCORE_LABEL, "a higher lifestyle score", lambda d: scores.get(d.day))
         else:
             factor = next(f for f in FACTORS if f.label == factor_label)
