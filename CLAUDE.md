@@ -301,6 +301,8 @@ tests/
 - **Each review fix gets its own commit**: one commit per finding (the message names it), never several
   findings squeezed into one commit, so each fix can be read and reverted on its own. Run Ruff, mypy and
   pytest before each of these commits, then push.
+  Once a fix is pushed, resolve that finding's review thread on the PR (reply with the commit); threads for
+  findings I decide not to fix are closed too, before merge.
 - The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).
 - Planning changes (reordering, new items, sprint goals) are small direct commits to `main`.
 - **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green, no secrets
