@@ -24,3 +24,7 @@ files = ["app.py", "views", "core", "sources", "analysis", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[[tool.mypy.overrides]]
+module = ["plotly", "plotly.*", "statsmodels", "statsmodels.*"]
+ignore_missing_imports = true  # plotly and statsmodels ship no type stubs or py.typed marker
