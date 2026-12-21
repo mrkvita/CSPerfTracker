@@ -1,9 +1,10 @@
-"""Suunto's activity ids and what each counts as in our app (`endurance`, `strength`, or nothing).
+"""Suunto's activity ids and what each counts as in our app (`endurance`, `strength`, or "other").
 
 The ids are Suunto's `SuuntoActivityType` (given by me; seen in my own export: 0, 1, 2, 4, 11, 17,
-21, 23, 70, 85). Which ones count as which type is a decision of mine, kept here in one place:
-anything not listed is **not** stored, and the sync says how many of which activity were skipped
-(nothing is guessed). Add an id to `ENDURANCE` or `STRENGTH` to start counting it.
+21, 23, 70, 85). Every workout is stored with its activity name, whatever it is; which activities
+count is decided here, in one place, when the days are totalled (`classify`, re-applied on every
+start). Add an activity to `ENDURANCE` or `STRENGTH` and it counts at once, also for workouts that
+are already stored. Nothing is dropped for being of an unknown kind or for its length.
 """
 
 from __future__ import annotations
@@ -187,22 +188,31 @@ STRENGTH: frozenset[Activity] = frozenset(
 )
 
 
-def workout_type(activity_id: int) -> str | None:
-    """`"endurance"`, `"strength"`, or None for an activity that doesn't count (or isn't known)."""
+def activity_label(activity_id: int) -> str:
+    """The name a workout is stored with: Suunto's own ("RUNNING"), or "ACTIVITY_999" if unknown."""
     try:
-        activity = Activity(activity_id)
+        return Activity(activity_id).name
     except ValueError:
-        return None
+        return f"ACTIVITY_{activity_id}"
+
+
+def classify(label: str) -> str:
+    """`"endurance"` or `"strength"` for a stored activity name that counts, else `"other"`.
+
+    Workouts are stored whatever their activity; this is the only place that decides which ones
+    count, and it is applied again on every start (`WorkoutFacade.reclassify`).
+    """
+    try:
+        activity = Activity[label]
+    except KeyError:
+        return "other"
     if activity in ENDURANCE:
         return "endurance"
     if activity in STRENGTH:
         return "strength"
-    return None
+    return "other"
 
 
-def activity_name(activity_id: int) -> str:
-    """A readable name for a skip notice: "Other 1", or "activity 999" for an unknown id."""
-    try:
-        return Activity(activity_id).name.replace("_", " ").capitalize()
-    except ValueError:
-        return f"activity {activity_id}"
+def readable(label: str) -> str:
+    """A stored activity name for people: "Other 1", "Activity 999"."""
+    return label.replace("_", " ").capitalize()

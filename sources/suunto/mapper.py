@@ -13,7 +13,7 @@ What the real export looks like (checked against my own account, see CLAUDE.md "
 
 The activity export is one entry per 10 minutes (`stepCount` in each); a day's steps are their sum.
 A workout (`/v1/workouts`) belongs to the local day it started; its minutes are `totalTime` (time
-spent moving, pauses excluded).
+spent moving, pauses excluded). All workouts are kept, whatever their activity or length.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from zoneinfo import ZoneInfo
 
 from core.config import LOCAL_TIMEZONE
 from core.models import DayRecord, WorkoutRecord
-from sources.suunto.activities import activity_name, workout_type
+from sources.suunto.activities import activity_label, classify, readable
 
 _LOCAL = ZoneInfo(LOCAL_TIMEZONE)
 _MAX_SLEEP = timedelta(hours=24)  # anything longer is not a night's sleep: treated as bad data
@@ -125,16 +125,18 @@ def parse_step_days(
 @dataclass
 class WorkoutParse:
     workouts: list[WorkoutRecord] = field(default_factory=list)
-    skipped: Counter[str] = field(default_factory=Counter)  # reason -> how many workouts
+    # activity name -> how many of the workouts are not counted (type "other"), for the sync message
+    not_counted: Counter[str] = field(default_factory=Counter)
 
 
 def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
-    """Our workouts from `/v1/workouts`, oldest first, plus what was left out and why.
+    """Our workouts from `/v1/workouts`, oldest first: **every** workout, whatever its activity
+    or length (decided in F9: nothing is dropped on the way in).
 
-    Activities that don't count as endurance or strength (see `activities.py`) are skipped and
-    counted by name, as are workouts shorter than a minute. There is no upper limit on the length
-    (decided in F9: a long recording is still a workout). Malformed entries are dropped without a
-    trace, as in the sleep export.
+    Each keeps Suunto's activity name, and its type is endurance, strength or "other" from
+    `activities.classify`; "other" ones are stored but not counted, and are listed in `not_counted`.
+    Only malformed entries (no start, no duration, no activity id) are dropped, without a trace,
+    as in the sleep export.
     """
     result = WorkoutParse()
     seen: set[str] = set()
@@ -142,24 +144,22 @@ def parse_workouts(payload: Iterable[Mapping[str, Any]]) -> WorkoutParse:
         started = _epoch_ms(item.get("startTime"))
         seconds = _number(item.get("totalTime"))
         activity = item.get("activityId")
-        if started is None or seconds is None or isinstance(activity, bool):
+        if started is None or seconds is None or seconds < 0:
             continue
-        if not isinstance(activity, int):
+        if isinstance(activity, bool) or not isinstance(activity, int):
             continue
         key = item.get("workoutKey") or item.get("key")
         if isinstance(key, str):
             if key in seen:
                 continue
             seen.add(key)
-        kind = workout_type(activity)
-        if kind is None:
-            result.skipped[activity_name(activity)] += 1
-            continue
-        minutes = round(seconds / 60)
-        if minutes < 1:
-            result.skipped["shorter than a minute"] += 1
-        else:
-            result.workouts.append(WorkoutRecord(started.date(), kind, minutes, "suunto"))
+        label = activity_label(activity)
+        kind = classify(label)
+        if kind == "other":
+            result.not_counted[readable(label)] += 1
+        result.workouts.append(
+            WorkoutRecord(started.date(), kind, round(seconds / 60), "suunto", label)
+        )
     result.workouts.sort(key=lambda w: w.day)
     return result
 

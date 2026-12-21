@@ -1,4 +1,4 @@
-"""Which Suunto activities count as endurance or strength."""
+"""Which Suunto activities count as endurance or strength; everything else is "other"."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ from sources.suunto.activities import (
     ENDURANCE,
     STRENGTH,
     Activity,
-    activity_name,
-    workout_type,
+    activity_label,
+    classify,
+    readable,
 )
 
 
@@ -25,20 +26,28 @@ from sources.suunto.activities import (
         (85, "endurance"),  # open water swimming
         (23, "strength"),  # gym
         (17, "strength"),  # indoor
-        (4, None),  # other 1
-        (999, None),  # not a Suunto id we know
-        (-1, None),
+        (4, "other"),  # other 1
+        (19, "other"),  # ball games
+        (999, "other"),  # not a Suunto id we know
+        (-1, "other"),
     ],
 )
-def test_ids_seen_in_my_export(activity_id: int, expected: str | None) -> None:
-    assert workout_type(activity_id) == expected
+def test_ids_seen_in_my_export(activity_id: int, expected: str) -> None:
+    assert classify(activity_label(activity_id)) == expected
 
 
 def test_no_activity_is_both() -> None:
     assert not ENDURANCE & STRENGTH
 
 
-def test_names_are_readable() -> None:
-    assert activity_name(4) == "Other 1"
-    assert activity_name(Activity.OPENWATER_SWIMMING) == "Openwater swimming"
-    assert activity_name(999) == "activity 999"
+def test_labels_are_suuntos_names_and_readable() -> None:
+    assert activity_label(4) == "OTHER_1"
+    assert activity_label(Activity.OPENWATER_SWIMMING) == "OPENWATER_SWIMMING"
+    assert activity_label(999) == "ACTIVITY_999"
+    assert readable("OTHER_1") == "Other 1"
+    assert readable("ACTIVITY_999") == "Activity 999"
+
+
+def test_a_label_that_is_not_an_activity_is_other() -> None:
+    assert classify("ACTIVITY_999") == "other"
+    assert classify("") == "other"

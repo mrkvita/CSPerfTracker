@@ -213,12 +213,12 @@ def workout(activity: object, seconds: object = 2400.0, **extra: Any) -> dict[st
 
 def test_workouts_become_endurance_or_strength_records() -> None:
     result = parse_workouts([workout(23, 3000.0), workout(1, 1799.0), workout(11, 5400.0)])
-    assert [(w.day, w.type, w.minutes, w.source) for w in result.workouts] == [
-        (date(2026, 12, 20), "strength", 50, "suunto"),
-        (date(2026, 12, 20), "endurance", 30, "suunto"),
-        (date(2026, 12, 20), "endurance", 90, "suunto"),
+    assert [(w.day, w.type, w.minutes, w.source, w.activity) for w in result.workouts] == [
+        (date(2026, 12, 20), "strength", 50, "suunto", "GYM"),
+        (date(2026, 12, 20), "endurance", 30, "suunto", "RUNNING"),
+        (date(2026, 12, 20), "endurance", 90, "suunto", "HIKING"),
     ]
-    assert not result.skipped
+    assert not result.not_counted
 
 
 def test_a_workout_belongs_to_the_local_day_it_started() -> None:
@@ -228,16 +228,24 @@ def test_a_workout_belongs_to_the_local_day_it_started() -> None:
     assert [w.day for w in result.workouts] == [date(2026, 12, 20), date(2026, 12, 21)]
 
 
-def test_activities_that_do_not_count_are_skipped_and_counted_by_name() -> None:
+def test_every_workout_is_kept_and_those_that_do_not_count_are_typed_other() -> None:
     result = parse_workouts([workout(4), workout(4, 600.0), workout(19), workout(999)])
-    assert result.workouts == []
-    assert dict(result.skipped) == {"Other 1": 2, "Ballgames": 1, "activity 999": 1}
+    assert [(w.type, w.activity) for w in result.workouts] == [
+        ("other", "OTHER_1"),
+        ("other", "OTHER_1"),
+        ("other", "BALLGAMES"),
+        ("other", "ACTIVITY_999"),
+    ]
+    assert dict(result.not_counted) == {"Other 1": 2, "Ballgames": 1, "Activity 999": 1}
 
 
-def test_workouts_shorter_than_a_minute_are_skipped_but_long_ones_are_not() -> None:
+def test_no_workout_is_dropped_for_its_length() -> None:
     result = parse_workouts([workout(1, 29.0), workout(1, 846 * 60.0), workout(23, 700 * 60.0)])
-    assert [(w.type, w.minutes) for w in result.workouts] == [("endurance", 846), ("strength", 700)]
-    assert dict(result.skipped) == {"shorter than a minute": 1}
+    assert [(w.type, w.minutes) for w in result.workouts] == [
+        ("endurance", 0),
+        ("endurance", 846),
+        ("strength", 700),
+    ]
 
 
 def test_a_workout_seen_twice_counts_once() -> None:
@@ -252,10 +260,11 @@ def test_bad_workouts_are_dropped() -> None:
         workout(True),
         workout(1, float("nan")),
         workout(1, "long"),
+        workout(1, -60.0),
         workout(1, startTime="yesterday"),
         workout(1, startTime=-5),
         workout(1, startTime=float("inf")),
         workout(1, startTime=1e30),
     ]
     result = parse_workouts(bad)
-    assert result.workouts == [] and not result.skipped
+    assert result.workouts == [] and not result.not_counted
