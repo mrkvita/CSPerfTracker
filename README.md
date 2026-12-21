@@ -44,6 +44,10 @@ score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that co
   rescaled to add up to 1. Resting does not lower the score.
 - **Required inputs:** sleep, fall asleep time, wake-up time, coffee and mood. A day missing one has
   no score. An empty warm-up or workout counts as 0 minutes.
+- **Known limitation:** timing is measured on a clock that wraps at noon (fall asleep) and at midnight
+  (wake-up). If your usual fall asleep time drifts to around 11:00, falling asleep at 12:30 counts as
+  about 22 h away and scores 0, although it is 1.5 h away. Wake-up times near midnight have the same
+  problem. This only matters for sleep times near those points, so it is accepted for now.
 - **Min-max with one distinct value** so far scores 0.5.
 - **Sleep range:** 7 h or more is the AASM/SRS consensus for adults; the 4 h and 12 h ends are chosen
   by the project, not taken from research. Regular timing predicted lower mortality than sleep
