@@ -368,6 +368,10 @@ tests/
   PR only when I say so** → run `/review-opus <PR#>` on the open PR (an Opus subagent reviews it and the
   findings are posted on the PR)
   → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
+- **Commit a feature in slices, not at the end.** While implementing, commit after each coherent layer,
+  in build order: database shape / migration, then the facade and its rules, then the source mapping
+  and client, then the sync / use case, then the UI, then docs. Each commit leaves Ruff, mypy and
+  pytest green and has its tests with it. Never one big commit of the whole feature.
 - **Each review fix gets its own commit**: one commit per finding (the message names it), never several
   findings squeezed into one commit, so each fix can be read and reverted on its own. Run Ruff, mypy and
   pytest before each of these commits, then push.
