@@ -32,22 +32,32 @@ from analysis.correlate import (
 )
 from analysis.daily_stats import ELO_CHANGE, daily_stats
 from analysis.day_detail import day_from_points, health_cards, matches_on
+from analysis.levels import Level, level
 from analysis.lifestyle import SCORE_LABEL, lifestyle_scores
 from analysis.summary import summarize
 from core.config import LOCAL_TIMEZONE
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
 from core.runtime import get_database, get_settings
+from core.theme import card_key
 
-STAT_COLOR = "#22e5ff"  # same cyan / pink as the page theme (assets/style.css)
-FACTOR_COLOR = "#ff3d9a"
-WIN_COLOR = "#2bff88"
+STAT_COLOR = "#6c8cff"  # same blue / rose as the page theme (assets/style.css)
+FACTOR_COLOR = "#f06a85"
+WIN_COLOR = "#3ecf8e"
 LINE_MODE = "Line over time"
 SCATTER_MODE = "Scatter"
 CHART_KEY = "graph-chart"
 DETAIL_DAY_KEY = "detail-day"  # session state: the day whose detail is open (a date)
 SCROLL_KEY = "scroll-to-detail"  # session state: a day was just clicked, so scroll to its detail
 # Number format of each stat on the day detail cards; any other stat gets one decimal.
+# daily stat label -> the metric whose thresholds color its card (see analysis/levels.py)
+STAT_LEVELS = {
+    "ADR": "adr",
+    "K/D": "kd",
+    "K/R": "kr",
+    "HS %": "hs_pct",
+    "Win rate %": "win_rate_pct",
+}
 STAT_FORMATS = {"K/D": ".2f", "K/R": ".2f", "HS %": ".0f", "Win rate %": ".0f", ELO_CHANGE: "+.0f"}
 CARDS_PER_ROW = 4
 # dragmode=False: dragging does nothing (no zoom, pan or box select), so a click is the only
@@ -107,22 +117,26 @@ def _card_row(
         return
     # Elo as of the end of the range (the last reading taken by then)
     elo = next((s for s in reversed(snapshots) if gaming_day(s.taken_at) <= last), None)
-    cards = [  # (key: CSS class `st-key-card-<key>` that colors it, label, value)
-        ("matches", "Matches", str(summary.matches)),
-        ("winrate", "Win rate", f"{summary.win_rate:.0f}%"),
-        ("kd", "K/D", _number(summary.kd, ".2f")),
+    cards = [  # (key: its CSS class, see `card_key`; label; value)
+        (card_key("matches", None), "Matches", str(summary.matches)),
         (
-            "kda",
+            card_key("winrate", level("win_rate_pct", summary.win_rate)),
+            "Win rate",
+            f"{summary.win_rate:.0f}%",
+        ),
+        (card_key("kd", level("kd", summary.kd)), "K/D", _number(summary.kd, ".2f")),
+        (
+            card_key("kda", None),
             "K / D / A per match",
             f"{summary.avg_kills:.0f} / {summary.avg_deaths:.0f} / {summary.avg_assists:.0f}",
         ),
-        ("kr", "K/R", _number(summary.kr, ".2f")),
-        ("adr", "ADR", _number(summary.adr, ".1f")),
-        ("hs", "HS %", _number(summary.hs_pct, ".0f")),
-        ("elo", "Elo", str(elo.elo) if elo else "-"),
+        (card_key("kr", level("kr", summary.kr)), "K/R", _number(summary.kr, ".2f")),
+        (card_key("adr", level("adr", summary.adr)), "ADR", _number(summary.adr, ".1f")),
+        (card_key("hs", level("hs_pct", summary.hs_pct)), "HS %", _number(summary.hs_pct, ".0f")),
+        (card_key("elo", None), "Elo", str(elo.elo) if elo else "-"),
     ]
     for column, (key, label, value) in zip(st.columns(CARD_WIDTHS), cards, strict=True):
-        with column, st.container(border=True, key=f"card-{key}"):
+        with column, st.container(border=True, key=key):
             st.metric(label, value, border=False)
 
 
@@ -309,13 +323,15 @@ def _show_link(
     st.write(correlation.sentence(factor.condition, stat_label))
 
 
-def _card_rows(prefix: str, cards: list[tuple[str, str]]) -> None:
-    """Metric cards in rows of `CARDS_PER_ROW` (key `card-<prefix>-<n>` sets the card color)."""
+def _card_rows(prefix: str, cards: list[tuple[str, str, Level | None]]) -> None:
+    """Metric cards (label, value, level) in rows of `CARDS_PER_ROW`; the card color is the
+    `prefix` color, or its level's color when it has one (see `card_key`)."""
     columns = []
-    for n, (label, value) in enumerate(cards):
+    for n, (label, value, card_level) in enumerate(cards):
         if n % CARDS_PER_ROW == 0:
             columns = st.columns(CARDS_PER_ROW)
-        with columns[n % CARDS_PER_ROW], st.container(border=True, key=f"card-{prefix}-{n}"):
+        key = card_key(f"{prefix}-{n}", card_level)
+        with columns[n % CARDS_PER_ROW], st.container(border=True, key=key):
             st.metric(label, value, border=False)
 
 
@@ -327,7 +343,7 @@ def _score_text(m: MatchRecord) -> str:
 
 
 def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
-    """ADR of each match of the day, earliest on the left; green won, pink lost. Under each bar
+    """ADR of each match of the day, earliest on the left; green won, rose lost. Under each bar
     the score and the map. None without any ADR.
     """
     played = [m for m in day_matches if m.adr is not None]
@@ -392,14 +408,24 @@ def show_day_detail(by_stat: dict[str, dict[date, float]], all_matches: list[Mat
         st.subheader("Day detail")
         st.markdown(f"**{day:%A, %Y-%m-%d}**")
         st.caption("Performance metrics")
-        performance = [("Matches", f"{len(day_matches)} ({wins} W / {len(day_matches) - wins} L)")]
+        performance: list[tuple[str, str, Level | None]] = [
+            ("Matches", f"{len(day_matches)} ({wins} W / {len(day_matches) - wins} L)", None)
+        ]
         for label, by_day in by_stat.items():
             value = by_day.get(day)
             text = "-" if value is None else format(value, _stat_format(label))
-            performance.append((label, text))
+            performance.append((label, text, level(STAT_LEVELS.get(label, ""), value)))
         _card_rows("day-perf", performance)
         st.caption("Health metrics")
-        _card_rows("day-health", health_cards(db.days.get(user_id, day)))
+        record = db.days.get(user_id, day)
+        health_levels: dict[str, Level | None] = {
+            "Sleep": level("sleep_h", record.sleep_hours if record else None),
+            "Mood": level("mood", record.mood if record else None),
+        }
+        _card_rows(
+            "day-health",
+            [(label, text, health_levels.get(label)) for label, text in health_cards(record)],
+        )
         figure = day_figure(day_matches)
         if figure is None:
             st.caption("No ADR for this day's matches, so no per-match graph.")

@@ -307,7 +307,7 @@ analysis/lifestyle.py     # lifestyle score: scaling rules, WEIGHTS, lifestyle_s
 analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
 analysis/summary.py      # overall numbers: Stats page cards, Matches page table
 analysis/format.py       # text formats shared by pages (duration_text: "45 min", "1.5 h")
-assets/style.css         # gamer look on top of the theme: gradients, glows, card colors, fading messages
+assets/style.css         # minimal look on top of the theme: flat panels, muted accent colors on cards, fading messages (F12)
 data/                    # SQLite file + local caches (gitignored)
 design/                  # wireframes, database diagram
 tests/
@@ -321,7 +321,7 @@ tests/
   then health-metric dropdown, performance-metric dropdown, date range picker (on the right), then the chart
   (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart (either mode) opens a day
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
-  green won / pink lost, left to right in play order, score and map under each bar); the page scrolls
+  green won / rose lost, left to right in play order, score and map under each bar); the page scrolls
   to it on a click and it stays open until another day is clicked.
 - **Health**: summary cards over the days on the page shown (so they follow "Days per page", the page and "Hide
   empty days") in two rows of three (days logged, avg sleep, avg mood,

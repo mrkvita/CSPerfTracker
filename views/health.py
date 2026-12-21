@@ -22,12 +22,14 @@ import pandas as pd
 import streamlit as st
 
 from analysis.format import duration_text
+from analysis.levels import level
 from analysis.lifestyle import lifestyle_scores
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
 from core.models import DayRecord
 from core.runtime import get_database, get_settings
+from core.theme import card_key
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
 SLEEP_HELP = (
@@ -51,34 +53,41 @@ MOOD_OPTIONS = {
 DEFAULT_MOOD = 3  # shown (and scored) for a day with no mood: Normal
 REQUIRED_HELP = "Required for the day score."
 _MOOD_BY_LABEL = {label: value for value, label in MOOD_OPTIONS.items()}
-_SLEEP_GOOD_H = 7.0
-_SLEEP_OK_H = 6.0
 
 
 def _none_if_missing(value: Any) -> Any:  # noqa: ANN401 (a cell of any type, as pandas gives it)
     return None if pd.isna(value) else value
 
 
-def _sleep_level(hours: float) -> str:
-    """ "good", "ok" or "bad": names the CSS colour (table cell and summary card) for a sleep."""
-    if hours >= _SLEEP_GOOD_H:
-        return "good"
-    return "ok" if hours >= _SLEEP_OK_H else "bad"
-
-
-# text color, fill: the theme's neon cyan (good), violet (ok) and pink (bad)
+# text color, fill: the theme's green (good), amber (ok) and rose (bad)
 _SLEEP_COLORS = {
-    "good": ("#22e5ff", "rgba(34, 229, 255, 0.15)"),
-    "ok": ("#b57bff", "rgba(181, 123, 255, 0.16)"),
-    "bad": ("#ff3d9a", "rgba(255, 61, 154, 0.17)"),
+    "good": ("#3ecf8e", "rgba(62, 207, 142, 0.14)"),
+    "ok": ("#e8b04b", "rgba(232, 176, 75, 0.14)"),
+    "bad": ("#f06a85", "rgba(240, 106, 133, 0.14)"),
 }
 
 
-def _sleep_style(hours: object) -> str:
-    if not isinstance(hours, float) or pd.isna(hours):
+def _level_style(metric: str, value: object) -> str:
+    """Cell style for a number: green, amber or rose by its level (see `analysis.levels`)."""
+    if not isinstance(value, float) or pd.isna(value):
         return ""
-    color, fill = _SLEEP_COLORS[_sleep_level(hours)]
-    return f"color: {color}; background-color: {fill}; font-weight: 700"
+    cell_level = level(metric, value)
+    if cell_level is None:
+        return ""
+    color, fill = _SLEEP_COLORS[cell_level]
+    return f"color: {color}; background-color: {fill}; font-weight: 600"
+
+
+def _sleep_style(hours: object) -> str:
+    return _level_style("sleep_h", hours)
+
+
+def _quality_style(percent: object) -> str:
+    return _level_style("sleep_quality_pct", percent)
+
+
+def _score_style(score: object) -> str:
+    return _level_style("day_score", score)
 
 
 def _mood_label(mood: int | None) -> str | None:
@@ -198,11 +207,12 @@ def _show_summary(
     # (round() would round halves to the even number: 2.5 -> 2 but 3.5 -> 4)
     avg_mood = floor(sum(moods) / len(moods) + 0.5) if moods else None
     # (key, label, value): the key becomes the CSS class `st-key-card-<key>` that colors the card;
-    # sleep and mood add their level (good / ok / bad, 1..5) so the color follows the value
+    # `card_key` adds the level (good / ok / bad) so the color follows the value; mood adds 1..5
+    workout_per_day = workout_min / len(rows) if rows else None
     cards = [
         ("days", "Days logged", f"{logged} / {len(rows)}"),
         (
-            "sleep" if avg_sleep is None else f"sleep-{_sleep_level(avg_sleep)}",
+            card_key("sleep", level("sleep_h", avg_sleep)),
             "Avg sleep",
             "–" if avg_sleep is None else f"{avg_sleep:.1f} h",
         ),
@@ -212,8 +222,16 @@ def _show_summary(
             "–" if avg_mood is None else MOOD_OPTIONS[avg_mood],
         ),
         ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
-        ("workout", "Workout time", duration_text(workout_min)),
-        ("score", "Avg day score", "–" if avg_score is None else f"{avg_score:.2f}"),
+        (
+            card_key("workout", level("workout_min_per_day", workout_per_day)),
+            "Workout time",
+            duration_text(workout_min),
+        ),
+        (
+            card_key("score", level("day_score", avg_score)),
+            "Avg day score",
+            "–" if avg_score is None else f"{avg_score:.2f}",
+        ),
     ]
     for start in range(0, len(cards), CARDS_PER_ROW):  # rows of three, so the cards don't squash
         row = cards[start : start + CARDS_PER_ROW]
@@ -338,7 +356,9 @@ with st.container(border=True, key="daily-log"):
     table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
     with st.form("health", border=False):
         edited = st.data_editor(
-            shown.style.map(_sleep_style, subset=["Sleep (h)"]),
+            shown.style.map(_sleep_style, subset=["Sleep (h)"])
+            .map(_quality_style, subset=["Sleep quality (%)"])
+            .map(_score_style, subset=["Day score"]),
             hide_index=True,
             num_rows="fixed",
             width="stretch",
@@ -379,7 +399,7 @@ with st.container(border=True, key="daily-log"):
                     help=f"{REQUIRED_HELP} Empty counts as No.",
                     options=list(COFFEE_OPTIONS.values()),
                     required=False,  # (True would stop the mouse from picking an option)
-                    width="small",
+                    width="medium",
                 ),
                 "Endurance (min)": st.column_config.NumberColumn(
                     "Endurance (min)", min_value=0, step=1
