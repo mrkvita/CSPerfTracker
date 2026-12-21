@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+from analysis.format import duration_text
 from analysis.lifestyle import lifestyle_scores
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
@@ -195,7 +196,7 @@ def _show_summary(
             "–" if avg_mood is None else MOOD_OPTIONS[avg_mood],
         ),
         ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
-        ("workout", "Workout time", f"{workout_min} min"),
+        ("workout", "Workout time", duration_text(workout_min)),
         ("score", "Avg day score", "–" if avg_score is None else f"{avg_score:.2f}"),
     ]
     for start in range(0, len(cards), CARDS_PER_ROW):  # rows of three, so the cards don't squash
