@@ -1,7 +1,11 @@
-"""Daily stat aggregation and per-factor correlation (the lifestyle score comes later, F7)."""
+"""Factors (what a day was like) and how they relate to a daily stat.
+
+The lifestyle score that combines the factors comes later (F7).
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -9,7 +13,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from core.models import DayRecord, MatchRecord
+from core.models import DayRecord
 
 MIN_POINTS_FOR_TREND = 3  # fewer days can't say anything about a trend
 TRUST_THRESHOLD = 0.95  # the usual statistics bar: a link counts as shown when p < 0.05
@@ -44,19 +48,19 @@ class Correlation:
         """Whether the link passes the usual 95% bar."""
         return self.trust >= TRUST_THRESHOLD
 
-    def sentence(self, factor: str, stat: str) -> str:
+    def sentence(self, condition: str, stat: str) -> str:
         """Plain-language reading, e.g. "On days with more sleep, your ADR tends to be higher."
 
         Below the trust bar the wording is weaker and says it is not proven yet.
-        `factor` / `stat` are the names to show (e.g. "sleep", "ADR").
+        `condition` is what the day had (e.g. "more sleep", "coffee"), `stat` the stat's name.
         """
         if self.strength == "No link":
-            return f"No clear link between {factor} and your {stat}."
+            return f"No clear link between {_subject(condition)} and your {stat}."
         direction = "higher" if self.r > 0 else "lower"
         if self.trusted:
-            return f"On days with more {factor}, your {stat} tends to be {direction}."
+            return f"On days with {condition}, your {stat} tends to be {direction}."
         return (
-            f"Early sign only: on days with more {factor}, your {stat} seems to be {direction}. "
+            f"Early sign only: on days with {condition}, your {stat} seems to be {direction}. "
             "Not proven yet, more days are needed."
         )
 
@@ -69,31 +73,67 @@ def gaming_day(played_at: datetime) -> date:
     return local.date() if local.time() >= GAMING_DAY_START else local.date() - timedelta(days=1)
 
 
-def daily_adr(matches: list[MatchRecord]) -> dict[date, float]:
-    """Average ADR per gaming day (see `gaming_day`), weighted by rounds played.
+@dataclass(frozen=True)
+class Factor:
+    """One thing about a day that may relate to performance (a "factor" in the dropdown)."""
 
-    Matches without ADR (or without rounds) are left out; a day with none left is not in the
-    result, so days without matches never reach the graphs.
+    label: str  # dropdown entry and axis title
+    condition: str  # "more sleep": completes "On days with ..." in the plain-words sentence
+    value: Callable[[DayRecord], float | None]
+    clock: bool = False  # a time of day (hours), so axes show 23:00 instead of -1
+
+
+def _subject(condition: str) -> str:
+    """The thing a condition talks about, for "No clear link between ... and your ADR"."""
+    for prefix in ("more ", "a later ", "a better "):
+        if condition.startswith(prefix):
+            return condition.removeprefix(prefix)
+    return condition
+
+
+def _clock_hours(moment: datetime | None) -> float | None:
+    """Wall-clock time of day in hours; times from noon on count as the evening before
+    (23:30 -> -0.5, 01:00 -> 1.0), so going to bed around midnight is one smooth scale.
     """
-    weighted: dict[date, float] = {}
-    rounds: dict[date, int] = {}
-    for m in matches:
-        if m.adr is None or m.rounds <= 0:
-            continue
-        day = gaming_day(m.played_at)
-        weighted[day] = weighted.get(day, 0.0) + m.adr * m.rounds
-        rounds[day] = rounds.get(day, 0) + m.rounds
-    return {day: weighted[day] / rounds[day] for day in weighted}
+    if moment is None:
+        return None
+    hours = moment.hour + moment.minute / 60
+    return hours - 24 if hours >= 12 else hours
 
 
-def sleep_vs_adr(days: list[DayRecord], adr: dict[date, float]) -> pd.DataFrame:
-    """One row per day that has both sleep hours and an ADR: columns day, sleep_hours, adr."""
-    rows = [
-        {"day": d.day, "sleep_hours": d.sleep_hours, "adr": adr[d.day]}
-        for d in days
-        if d.sleep_hours is not None and d.day in adr
-    ]
-    return pd.DataFrame(rows, columns=["day", "sleep_hours", "adr"])
+def _wake_hours(moment: datetime | None) -> float | None:
+    return None if moment is None else moment.hour + moment.minute / 60
+
+
+def _yes_no(value: bool | None) -> float | None:
+    return None if value is None else float(value)
+
+
+# A day without a value for a factor is left out of that factor's graph, never counted as 0.
+FACTORS: tuple[Factor, ...] = (
+    Factor("Sleep (h)", "more sleep", lambda d: d.sleep_hours),
+    Factor("Fall asleep time", "a later fall asleep time", lambda d: _clock_hours(d.bedtime), True),
+    Factor("Wake-up time", "a later wake-up time", lambda d: _wake_hours(d.wake_time), True),
+    Factor("Coffee (0 = no, 1 = yes)", "coffee", lambda d: _yes_no(d.coffee)),
+    Factor("Mood (1-5)", "a better mood", lambda d: d.mood),
+    Factor("Warm-up (min)", "more warm-up", lambda d: d.warmup_min),
+    Factor("Endurance (min)", "more endurance training", lambda d: d.endurance_min),
+    Factor("Strength (min)", "more strength training", lambda d: d.strength_min),
+)
+
+
+def factor_vs_stat(days: list[DayRecord], stat: dict[date, float], factor: Factor) -> pd.DataFrame:
+    """One row per day that has both a value for `factor` and a `stat`, oldest first:
+    columns day, factor, stat.
+    """
+    rows = []
+    for d in days:
+        value = factor.value(d)
+        if value is not None and d.day in stat:
+            rows.append({"day": d.day, "factor": value, "stat": stat[d.day]})
+    return pd.DataFrame(rows, columns=["day", "factor", "stat"]).sort_values(
+        "day", ignore_index=True
+    )
 
 
 def pearson(x: pd.Series, y: pd.Series) -> Correlation | None:
