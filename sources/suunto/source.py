@@ -31,8 +31,8 @@ class SuuntoSource:
     def __init__(self, client: SuuntoClient, today: Callable[[], date] = _local_today) -> None:
         self._client = client
         self._today = today
-        # What the last `fetch_days` left out (activity name -> workouts), for the sync message.
-        self.skipped_workouts: Counter[str] = Counter()
+        # Workouts of the last `fetch_days` that are stored but not counted (activity -> number).
+        self.uncounted_workouts: Counter[str] = Counter()
 
     def fetch_days(self, since: datetime | None) -> tuple[list[DayRecord], list[WorkoutRecord]]:
         """Complete days from the day of `since` onwards (None = everything), oldest first.
@@ -54,7 +54,7 @@ class SuuntoSource:
         sleeps = parse_sleep_days(self._client.get_sleep_export(request_ms))
         steps = parse_step_days(self._client.get_activity_export(request_ms), before=self._today())
         parsed = parse_workouts(self._client.get_workouts(request_ms))
-        self.skipped_workouts = parsed.skipped
+        self.uncounted_workouts = parsed.not_counted
 
         days = _combine(sleeps, steps)
         workouts = parsed.workouts

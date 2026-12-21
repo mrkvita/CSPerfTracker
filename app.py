@@ -15,6 +15,7 @@ from core.runtime import get_database, get_settings
 from core.theme import apply_theme
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
 from sources.suunto import SuuntoClient, SuuntoError, SuuntoSource
+from sources.suunto.activities import classify
 from sources.suunto.totp import TotpConstants
 
 FACEIT = "faceit"
@@ -77,15 +78,16 @@ def sync_suunto(full: bool = False) -> None:
             )
         else:
             st.sidebar.success(f"{result.days} days and {result.workouts} workouts from Suunto.")
-            if source.skipped_workouts:
-                skipped = ", ".join(f"{n}× {name}" for name, n in source.skipped_workouts.items())
-                st.sidebar.info(
-                    f"Not counted as workouts: {skipped}."
-                )  # names are ours, not Suunto's
+            if source.uncounted_workouts:
+                skipped = ", ".join(f"{n}× {name}" for name, n in source.uncounted_workouts.items())
+                # names are ours (the activity enum), not text from Suunto
+                st.sidebar.info(f"Saved, but not counted as endurance or strength: {skipped}.")
 
 
 st.set_page_config(page_title="CS2 performance tracker", layout="wide")
 get_database()  # shared setup: DB is ready before any page runs
+# which synced activities count is decided in code: stored workouts are re-sorted on every run
+get_database().workouts.reclassify(get_settings().user_id, classify)
 apply_theme()
 
 with st.sidebar:

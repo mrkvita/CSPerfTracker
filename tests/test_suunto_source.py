@@ -164,7 +164,7 @@ def workout_item(activity: int, start: datetime, seconds: float) -> dict[str, An
     }
 
 
-def test_workouts_come_with_the_days_and_what_was_skipped_is_remembered() -> None:
+def test_all_workouts_come_with_the_days_and_the_uncounted_ones_are_remembered() -> None:
     client = FakeClient(
         [],
         workouts=[
@@ -174,8 +174,11 @@ def test_workouts_come_with_the_days_and_what_was_skipped_is_remembered() -> Non
     )
     source = make_source(client)
     _, workouts = source.fetch_days(None)
-    assert [(w.day, w.type, w.minutes) for w in workouts] == [(date(2026, 12, 20), "strength", 50)]
-    assert dict(source.skipped_workouts) == {"Other 1": 1}
+    assert [(w.day, w.type, w.minutes, w.activity) for w in workouts] == [
+        (date(2026, 12, 20), "strength", 50, "GYM"),
+        (date(2026, 12, 20), "other", 50, "OTHER_1"),
+    ]
+    assert dict(source.uncounted_workouts) == {"Other 1": 1}
 
 
 def test_workouts_before_the_since_day_are_dropped() -> None:
