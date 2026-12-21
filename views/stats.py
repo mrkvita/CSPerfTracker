@@ -86,7 +86,7 @@ def _card_row(
         (
             "kda",
             "K / D / A per match",
-            f"{summary.avg_kills:.1f} / {summary.avg_deaths:.1f} / {summary.avg_assists:.1f}",
+            f"{summary.avg_kills:.0f} / {summary.avg_deaths:.0f} / {summary.avg_assists:.0f}",
         ),
         ("kr", "K/R", _number(summary.kr, ".2f")),
         ("adr", "ADR", _number(summary.adr, ".1f")),
