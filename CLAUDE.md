@@ -58,10 +58,10 @@ class MatchRecord:            # one row per match I played
     adr: float | None
     hs_pct: float | None
     won: bool
-    rounds_won: int | None    # rounds my team won (FACEIT "Final Score"); the other team's = rounds - rounds_won
     rating: float | None      # Leetify rating, or my own from demos later; None from FACEIT
     kast: float | None        # demos only (later)
     source: str               # "faceit" | "leetify" | "demos"
+    rounds_won: int | None = None  # last field (it has a default); rounds my team won (FACEIT "Final Score"), the other team's = rounds - rounds_won
 
 @dataclass
 class DayRecord:              # one row per calendar day
