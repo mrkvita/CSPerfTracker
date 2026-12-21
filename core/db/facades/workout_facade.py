@@ -107,11 +107,31 @@ class WorkoutFacade:
         """Set the type of every synced workout from its activity name; returns how many changed.
 
         `classify` maps an activity name ("RUNNING") to "endurance", "strength" or "other".
-        Manual workouts have no activity and are never touched.
+        Manual workouts have no activity and are never reclassified. A synced workout that starts
+        to count replaces the day's manual workouts of its type, as a sync would (Suunto wins).
         """
         with self._repo.transaction():
             activities = {w.activity for w in self._repo.select(user_id) if w.activity}
-            return sum(
+            changed = sum(
                 self._repo.update_where(user_id, "type", classify(name), "activity", name)
                 for name in sorted(activities)
             )
+            if changed:
+                self._drop_manual_replaced_by_synced(user_id)
+            return changed
+
+    def _drop_manual_replaced_by_synced(self, user_id: str) -> None:
+        """Remove manual workouts of a counted type on days that also have synced ones of it."""
+        by_day: dict[date, list[WorkoutRecord]] = {}
+        for workout in self._repo.select(user_id):
+            by_day.setdefault(workout.day, []).append(workout)
+        for day, workouts in by_day.items():
+            synced_types = {w.type for w in workouts if w.source != MANUAL}
+            kept = [
+                w
+                for w in workouts
+                if not (w.source == MANUAL and w.type in COUNTED_TYPES and w.type in synced_types)
+            ]
+            if len(kept) != len(workouts):
+                self._repo.delete_where(user_id, "day", day.isoformat())
+                self._repo.insert_many(user_id, kept)

@@ -820,6 +820,25 @@ def test_reclassify_makes_stored_workouts_count_without_a_sync(db: Database) -> 
     assert db.workouts.reclassify(USER, lambda name: "strength") == 0  # already so
 
 
+def test_a_synced_workout_that_starts_to_count_replaces_the_manual_one_of_its_type(
+    db: Database,
+) -> None:
+    other_day = date(2026, 12, 2)
+    db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 30)])
+    db.workouts.merge_synced(USER, DAY, [_activity(DAY, "other", "YOGA", 60)])  # manual is kept
+    db.workouts.save_manual(USER, other_day, [_manual(other_day, "strength", 15)])
+    db.workouts.merge_synced(USER, other_day, [_activity(other_day, "other", "YOGA", 20)])
+    assert db.workouts.reclassify(USER, lambda name: "endurance") == 2
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.endurance_min, stored.strength_min) == (60, 0)  # not 90
+    assert db.workouts.list_range(USER, DAY, DAY) == [_activity(DAY, "endurance", "YOGA", 60)]
+    # the other day's manual strength is a different type: it stays
+    kept = db.days.get(USER, other_day)
+    assert kept is not None
+    assert (kept.endurance_min, kept.strength_min) == (20, 15)
+
+
 def test_reclassify_can_stop_counting_an_activity_and_skips_manual_and_other_users(
     db: Database,
 ) -> None:
