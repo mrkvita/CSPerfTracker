@@ -37,7 +37,8 @@ Planning doc (more detail, sources): https://claude.ai/artifact/T6k7GjAhHFdqZh8r
     pre-fills them from Suunto when available and lets me fill them in by hand where Suunto has
     nothing (Suunto overrides manual; see the merge rule below).
   - Food and drinks are **dropped** (no longer inputs).
-- Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**.
+- Stats refresh on a **button press** (or on page open). Suunto pulled **at most once a day**
+  (the sidebar's "Sync everything" re-reads the whole history on purpose and ignores that limit).
 - The manual daily form stays forever as the fallback / for other users if this is ever published.
 - I don't want to download demos by hand. Uploading missing demos to Leetify is my job, not the app's.
 

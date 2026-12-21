@@ -41,9 +41,10 @@ def refresh_matches(
 
 
 # Suunto is pulled at most this often (CLAUDE.md: "at most once a day"); a sleep still being
-# written comes back with a later end, so each sync also re-reads a little before the last one.
+# written comes back with a later end, and a night can reach Suunto days late (the watch syncs to
+# the phone later), so each sync also re-reads a week before the last one.
 MIN_DAY_SYNC_INTERVAL = timedelta(days=1)
-DAY_SYNC_OVERLAP = timedelta(days=2)
+DAY_SYNC_OVERLAP = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -53,18 +54,25 @@ class DaySyncResult:
 
 
 def sync_days(
-    db: Database, source: DaySource, source_name: str, user_id: str, now: datetime
+    db: Database,
+    source: DaySource,
+    source_name: str,
+    user_id: str,
+    now: datetime,
+    full: bool = False,
 ) -> DaySyncResult:
     """Fetch daily records and workouts and merge them in: manual values always win.
 
     Does nothing (and asks the source nothing) if the last sync was less than a day ago. A source
-    that was never synced is read in full. Nothing is written if a fetch or a write fails, so a
-    failed sync can simply be repeated.
+    that was never synced is read in full, and so is any source when `full` is set (an explicit
+    "sync everything" by the user, which also ignores the one-a-day limit). Nothing is written if a
+    fetch or a write fails, so a failed sync can simply be repeated.
     """
     last = db.sync_state.get_last_sync(user_id, source_name)
-    if last is not None and now - last < MIN_DAY_SYNC_INTERVAL:
+    if not full and last is not None and now - last < MIN_DAY_SYNC_INTERVAL:
         return DaySyncResult(skipped_until=last + MIN_DAY_SYNC_INTERVAL, days=0)
-    days, workouts = source.fetch_days(None if last is None else _sync_start(db, user_id, last))
+    since = None if full or last is None else _sync_start(db, user_id, last)
+    days, workouts = source.fetch_days(since)
     with db.transaction():
         db.days.merge_synced(user_id, days)
         for day in sorted({w.day for w in workouts}):

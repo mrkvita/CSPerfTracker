@@ -39,8 +39,11 @@ def refresh_faceit() -> None:
         st.sidebar.success(f"{result.new_matches} new matches.")
 
 
-def sync_suunto() -> None:
-    """Sidebar button action: pull sleep from Suunto (at most once a day) into the health log."""
+def sync_suunto(full: bool = False) -> None:
+    """Sidebar button action: pull sleep from Suunto (at most once a day) into the health log.
+
+    `full` re-reads the whole history and ignores the daily limit.
+    """
     settings = get_settings()
     constants = TotpConstants(
         settings.suunto_totp_part1, settings.suunto_totp_part2, settings.suunto_totp_xor_key
@@ -56,7 +59,12 @@ def sync_suunto() -> None:
             ) as client,
         ):
             result = sync_days(
-                get_database(), SuuntoSource(client), SUUNTO, settings.user_id, datetime.now(UTC)
+                get_database(),
+                SuuntoSource(client),
+                SUUNTO,
+                settings.user_id,
+                datetime.now(UTC),
+                full=full,
             )
     except SuuntoError as exc:  # no secrets in it, but part of it comes from Suunto: not Markdown
         st.sidebar.error(literal(str(exc)))
@@ -83,6 +91,12 @@ with st.sidebar:
     if get_settings().suunto_enabled:
         if st.button("Sync Suunto", width="stretch"):
             sync_suunto()
+        if st.button(
+            "Sync everything",
+            width="stretch",
+            help="Re-reads the whole Suunto history. Ignores the once-a-day limit: use sparingly.",
+        ):
+            sync_suunto(full=True)
         last_suunto = get_database().sync_state.get_last_sync(get_settings().user_id, SUUNTO)
         if last_suunto:
             st.caption(f"Last Suunto sync: {last_suunto.astimezone():%Y-%m-%d %H:%M}")

@@ -307,3 +307,17 @@ def test_days_before_the_first_suunto_day_do_not_widen_the_window(db: Database) 
     sync_days(db, source, "suunto", USER, NOW)
     sync_days(db, source, "suunto", USER, NOW + timedelta(days=1))
     assert source.since[-1] == NOW + timedelta(days=1) - DAY_SYNC_OVERLAP - timedelta(days=1)
+
+
+def test_the_window_reaches_a_week_back() -> None:
+    assert timedelta(days=7) == DAY_SYNC_OVERLAP
+
+
+def test_sync_everything_reads_all_history_and_ignores_the_daily_limit(db: Database) -> None:
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    source = FakeDaySource([night(sleep_quality=0.8)])
+    result = sync_days(db, source, "suunto", USER, NOW + timedelta(hours=1), full=True)
+    assert (result.skipped_until, result.days) == (None, 1)
+    assert source.since == [None]
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None and stored.sleep_quality == 0.8

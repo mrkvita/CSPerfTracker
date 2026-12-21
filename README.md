@@ -98,7 +98,10 @@ To turn it on, set in `.env`:
   which this adapter is ported from. They are not stored in this repository.
 
 Then press **Sync Suunto** in the sidebar. The first sync reads your whole history; after that it
-runs at most once a day. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
+runs at most once a day and re-reads the last 7 days each time (a night can reach Suunto days after
+it happened, and a sleep can still grow), plus any day since your first Suunto day that is missing
+fall asleep or wake-up, so a day you cleared is refilled. **Sync everything** re-reads the whole
+history; it ignores the once-a-day limit, so use it sparingly. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
 has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
 without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
 Workouts are not synced yet.
