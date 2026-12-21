@@ -196,12 +196,12 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
             _show_link(points, correlation, factor, stat_label)
         mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
         if mode == LINE_MODE:
-            figure = line_figure(points, factor, stat_label)
+            st.plotly_chart(line_figure(points, factor, stat_label), width="stretch")
         else:
             figure = scatter_figure(points, factor, stat_label, correlation is not None)
-        st.plotly_chart(figure, width="stretch")
-        if len(points) < MIN_POINTS_FOR_TREND:
-            st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
+            st.plotly_chart(figure, width="stretch")
+            if len(points) < MIN_POINTS_FOR_TREND:  # only the scatter has a trendline
+                st.caption(f"Need at least {MIN_POINTS_FOR_TREND} days for a trendline.")
 
 
 def _show_link(
