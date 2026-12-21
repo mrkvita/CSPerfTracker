@@ -16,7 +16,8 @@ CONSTANTS = TotpConstants(
     xor_key="dummy-xor-key",
 )
 
-# Computed with an independent implementation (.NET PBKDF2 + HMAC-SHA1) for the made-up constants.
+# Produced by the wrapper's TS `generateXtotp` (src/otp/index.ts, run with Node) after swapping in
+# the made-up constants above; also matches an independent .NET PBKDF2 + HMAC-SHA1 computation.
 REFERENCE = {1_700_000_000_000: "562411", 1_800_000_015_000: "108820"}
 
 
