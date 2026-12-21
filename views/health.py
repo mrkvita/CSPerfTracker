@@ -74,6 +74,15 @@ def _sleep_style(hours: object) -> str:
 
 
 def _clock_text(value: time | None) -> str | None:
+def _mood_label(mood: int | None) -> str | None:
+    """The dropdown text; a stored value outside 1..5 (old data, a DB edit) shows as its number."""
+    return None if mood is None else MOOD_OPTIONS.get(mood, str(mood))
+
+
+def _mood_value(label: str) -> int:
+    return _MOOD_BY_LABEL[label] if label in _MOOD_BY_LABEL else int(label)
+
+
     return None if value is None else f"{value:%H:%M}"
 
 
@@ -87,7 +96,7 @@ def _to_frame(rows: list[DayRow], hours: list[float | None]) -> pd.DataFrame:
             "Coffee": [None if r.coffee is None else COFFEE_OPTIONS[r.coffee] for r in rows],
             "Endurance (min)": pd.array([r.endurance_min for r in rows], dtype="Int64"),
             "Strength (min)": pd.array([r.strength_min for r in rows], dtype="Int64"),
-            "Mood": [None if r.mood is None else MOOD_OPTIONS[r.mood] for r in rows],
+            "Mood": [_mood_label(r.mood) for r in rows],
             "Warm-up (min)": pd.array([r.warmup_min for r in rows], dtype="Int64"),
         }
     )
@@ -130,7 +139,7 @@ def _from_frame(frame: pd.DataFrame) -> list[DayRow]:
                 bedtime=_clock_time(r["Fall asleep"], f"{label}: Fall asleep", errors),
                 wake_time=_clock_time(r["Wake up"], f"{label}: Wake up", errors),
                 coffee=None if coffee is None else coffee == COFFEE_OPTIONS[True],
-                mood=None if mood is None else _MOOD_BY_LABEL[mood],
+                mood=None if mood is None else _mood_value(mood),
                 warmup_min=_whole_number(r["Warm-up (min)"], f"{label}: Warm-up", errors),
                 endurance_min=_whole_number(r["Endurance (min)"], f"{label}: Endurance", errors),
                 strength_min=_whole_number(r["Strength (min)"], f"{label}: Strength", errors),
@@ -145,7 +154,7 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
     """Metric cards over all the days given (not just the page on screen)."""
     logged = sum(1 for r in rows if r != DayRow(day=r.day))
     sleeps = [h for h in stored_sleep.values() if h is not None]
-    moods = [r.mood for r in rows if r.mood is not None]
+    moods = [r.mood for r in rows if r.mood in MOOD_OPTIONS]  # (stray values stay out of the mean)
     coffee = [r.coffee for r in rows if r.coffee is not None]
     workout_min = sum((r.endurance_min or 0) + (r.strength_min or 0) for r in rows)
     avg_sleep = sum(sleeps) / len(sleeps) if sleeps else None
@@ -267,6 +276,8 @@ with st.container(border=True, key="daily-log"):
     table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
     with st.form("health", border=False):
         edited = st.data_editor(
+    stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
+    mood_options = [*MOOD_OPTIONS.values(), *map(str, stray_moods)]  # (the table needs them listed)
             shown.style.map(_sleep_style, subset=["Sleep (h)"]),
             hide_index=True,
             num_rows="fixed",
@@ -301,7 +312,7 @@ with st.container(border=True, key="daily-log"):
                 ),
                 "Mood": st.column_config.SelectboxColumn(
                     "Mood",
-                    options=list(MOOD_OPTIONS.values()),
+                    options=mood_options,
                     required=False,  # (True would stop the mouse from picking an option)
                     width="medium",
                 ),
