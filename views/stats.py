@@ -164,19 +164,19 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
 
 
 def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> None:
-    """Wireframe: the title above a panel that holds health-metric dropdown, date range and
-    performance-metric dropdown in one row, then the chart switch, the link and the chart.
+    """Wireframe: the title above a panel that holds health-metric dropdown, performance-metric
+    dropdown and date range in one row, then the chart switch, the link and the chart.
     """
     st.subheader("Correlation graphs")
     with st.container(border=True, key="graph-panel"):
         if not by_stat:
             st.info("No match has the numbers needed for a graph yet.")
             return
-        factor_col, range_col, stat_col = st.columns(3)
+        factor_col, stat_col, range_col = st.columns(3)
         factor_label = factor_col.selectbox("Health metric", [f.label for f in FACTORS])
+        stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
         with range_col:
             picked = pick_range("Dates", "graph-range", low, high)
-        stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
         mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True)
         if picked is not None:
             factor = next(f for f in FACTORS if f.label == factor_label)
