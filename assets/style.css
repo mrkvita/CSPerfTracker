@@ -137,6 +137,11 @@ h2, h3,
   box-shadow: 0 0 34px rgba(157, 77, 255, 0.16);
 }
 
+/* correlation chart: its points are clickable, so a pointer instead of plotly's crosshair/move */
+.st-key-graph-chart .nsewdrag {
+  cursor: pointer !important;
+}
+
 /* the day detail is scrolled into view on a click: leave room for Streamlit's top bar */
 .st-key-detail-panel {
   scroll-margin-top: 4rem;
