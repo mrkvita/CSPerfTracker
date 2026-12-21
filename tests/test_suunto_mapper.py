@@ -234,17 +234,10 @@ def test_activities_that_do_not_count_are_skipped_and_counted_by_name() -> None:
     assert dict(result.skipped) == {"Other 1": 2, "Ballgames": 1, "activity 999": 1}
 
 
-def test_workouts_shorter_than_a_minute_or_beyond_the_manual_limit_are_skipped() -> None:
-    result = parse_workouts([workout(1, 29.0), workout(1, 601 * 60.0), workout(1, 600 * 60.0)])
-    assert [w.minutes for w in result.workouts] == [600]
-    assert dict(result.skipped) == {"shorter than a minute": 1, "longer than 600 minutes": 1}
-
-
-def test_hikes_and_treks_may_exceed_the_duration_limit() -> None:
-    long = 846 * 60.0
-    result = parse_workouts([workout(11, long), workout(70, long), workout(1, long)])
-    assert [(w.type, w.minutes) for w in result.workouts] == [("endurance", 846)] * 2
-    assert dict(result.skipped) == {"longer than 600 minutes": 1}
+def test_workouts_shorter_than_a_minute_are_skipped_but_long_ones_are_not() -> None:
+    result = parse_workouts([workout(1, 29.0), workout(1, 846 * 60.0), workout(23, 700 * 60.0)])
+    assert [(w.type, w.minutes) for w in result.workouts] == [("endurance", 846), ("strength", 700)]
+    assert dict(result.skipped) == {"shorter than a minute": 1}
 
 
 def test_a_workout_seen_twice_counts_once() -> None:

@@ -9,7 +9,6 @@ from sources.suunto.activities import (
     STRENGTH,
     Activity,
     activity_name,
-    has_duration_limit,
     workout_type,
 )
 
@@ -33,13 +32,6 @@ from sources.suunto.activities import (
 )
 def test_ids_seen_in_my_export(activity_id: int, expected: str | None) -> None:
     assert workout_type(activity_id) == expected
-
-
-def test_only_hikes_are_exempt_from_the_duration_limit() -> None:
-    assert not has_duration_limit(Activity.HIKING)
-    assert not has_duration_limit(Activity.TREKKING)
-    assert has_duration_limit(Activity.RUNNING)
-    assert has_duration_limit(999)
 
 
 def test_no_activity_is_both() -> None:
