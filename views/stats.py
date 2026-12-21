@@ -243,12 +243,15 @@ def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> 
 
 
 def _open_day() -> None:
-    """Chart click callback: remember the clicked day. Deselecting a point (an empty selection)
-    leaves the open detail as it is.
+    """Chart click callback: remember the clicked day and ask for a scroll to its detail.
+
+    Clicking the only selected point clears the selection (an empty one): that is a click on the
+    day that is already open, so the detail stays and only the scroll is repeated.
     """
     day = day_from_points(st.session_state[CHART_KEY]["selection"]["points"])
     if day is not None:
         st.session_state[DETAIL_DAY_KEY] = day
+    if day is not None or DETAIL_DAY_KEY in st.session_state:
         st.session_state[SCROLL_KEY] = True
 
 
