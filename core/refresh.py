@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from core.config import LOCAL_TIMEZONE
 from core.db import Database
+from core.models import DayRecord
 from sources.base import DaySource, EloSource, MatchSource
 
 
@@ -51,6 +52,7 @@ DAY_SYNC_OVERLAP = timedelta(days=7)
 class DaySyncResult:
     skipped_until: datetime | None  # set when it was too soon: nothing was fetched
     days: int  # days the source returned (0 if skipped)
+    workouts: int = 0  # workouts the source returned (0 if skipped)
 
 
 def sync_days(
@@ -61,7 +63,7 @@ def sync_days(
     now: datetime,
     full: bool = False,
 ) -> DaySyncResult:
-    """Fetch daily records and workouts and merge them in: manual values always win.
+    """Fetch daily records and workouts and merge them in: the source's values win over manual ones.
 
     Does nothing (and asks the source nothing) if the last sync was less than a day ago. A source
     that was never synced is read in full, and so is any source when `full` is set (an explicit
@@ -78,22 +80,34 @@ def sync_days(
         for day in sorted({w.day for w in workouts}):
             db.workouts.merge_synced(user_id, day, [w for w in workouts if w.day == day])
         db.sync_state.set_last_sync(user_id, source_name, now)
-    return DaySyncResult(skipped_until=None, days=len(days))
+    return DaySyncResult(skipped_until=None, days=len(days), workouts=len(workouts))
+
+
+def _has_sleep_data(day: DayRecord) -> bool:
+    """Whether Suunto has given this day a sleep (it always sends a heart rate and sleep stages)."""
+    return any(
+        value is not None
+        for value in (
+            day.deep_sleep_min,
+            day.rem_sleep_min,
+            day.sleep_hr_avg,
+            day.hrv_avg,
+            day.sleep_quality,
+        )
+    )
 
 
 def _sync_start(db: Database, user_id: str, last: datetime) -> datetime:
-    """Where a sync reads from: a little before the last one, or earlier if a day since the first
-    Suunto day lacks fall asleep or wake-up (e.g. the user cleared it by hand), so it is refilled.
+    """Where a sync reads from: a little before the last one, or earlier if a day Suunto gave a
+    sleep lacks fall asleep or wake-up (e.g. the user cleared it by hand), so it is refilled.
+
+    Days without any synced sleep never count: most of them are days the watch wasn't worn at
+    night, and re-reading from there on every sync would mean reading the whole history each time.
     """
     start = last - DAY_SYNC_OVERLAP
     stored = db.days.list_range(user_id, date(2000, 1, 1), date(2100, 1, 1))
-    first_synced = min((d.day for d in stored if d.source in ("suunto", "merged")), default=None)
-    if first_synced is None:
-        return start
     gaps = [
-        d.day
-        for d in stored
-        if d.day >= first_synced and (d.bedtime is None or d.wake_time is None)
+        d.day for d in stored if _has_sleep_data(d) and (d.bedtime is None or d.wake_time is None)
     ]
     if not gaps:
         return start
