@@ -19,8 +19,9 @@ import pandas as pd
 import streamlit as st
 
 from core.config import LOCAL_TIMEZONE
-from core.daily_log import load_rows, save_rows
+from core.daily_log import build_rows, save_rows
 from core.markdown import literal
+from core.models import DayRecord
 from core.runtime import get_database, get_settings
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
@@ -73,7 +74,6 @@ def _sleep_style(hours: object) -> str:
     return f"color: {color}; background-color: {fill}; font-weight: 700"
 
 
-def _clock_text(value: time | None) -> str | None:
 def _mood_label(mood: int | None) -> str | None:
     """The dropdown text; a stored value outside 1..5 (old data, a DB edit) shows as its number."""
     return None if mood is None else MOOD_OPTIONS.get(mood, str(mood))
@@ -83,6 +83,7 @@ def _mood_value(label: str) -> int:
     return _MOOD_BY_LABEL[label] if label in _MOOD_BY_LABEL else int(label)
 
 
+def _clock_text(value: time | None) -> str | None:
     return None if value is None else f"{value:%H:%M}"
 
 
@@ -182,17 +183,6 @@ def _show_summary(rows: list[DayRow], stored_sleep: dict[date, float | None]) ->
             st.metric(label, value, border=False)
 
 
-db = get_database()
-user_id = get_settings().user_id
-today = _current_day()
-
-
-def _first_day(today: date) -> date:
-    """The oldest day worth showing: the first stored day or match, at least a month back."""
-    candidates = [today - timedelta(days=DEFAULT_PAGE_SIZE - 1)]
-    stored = db.days.list_range(user_id, date.min, today)
-    candidates += [d.day for d in stored[:1]]
-    candidates += [m.played_at.date() for m in db.matches.list_all(user_id)[:1]]
 def _pin_today() -> None:
     """Save button callback (runs before the rerun it triggers): keep `today` as it was."""
     st.session_state["health_pin_today"] = True
@@ -212,6 +202,18 @@ def _current_day() -> date:
     return day
 
 
+db = get_database()
+user_id = get_settings().user_id
+today = _current_day()
+
+
+def _first_day(today: date, stored: list[DayRecord]) -> date:
+    """The oldest day worth showing: the first stored day or match, at least a month back."""
+    candidates = [today - timedelta(days=DEFAULT_PAGE_SIZE - 1)]
+    candidates += [d.day for d in stored[:1]]
+    earliest_match = db.matches.earliest_played_at(user_id)
+    if earliest_match is not None:
+        candidates.append(earliest_match.date())
     return min(candidates)
 
 
@@ -235,9 +237,10 @@ def _go_to(page: int) -> None:
 
 st.title(":material/monitor_heart: Health")
 st.caption("Fill in your day, then press **Save**. Suunto values (when synced) show up here too.")
-first_day = _first_day(today)
-all_rows = load_rows(db, user_id, first_day, today)
-stored_sleep = {d.day: d.sleep_hours for d in db.days.list_range(user_id, first_day, today)}
+stored_days = db.days.list_range(user_id, date.min, today)  # read once, used three times below
+first_day = _first_day(today, stored_days)
+all_rows = build_rows(stored_days, first_day, today)
+stored_sleep = {d.day: d.sleep_hours for d in stored_days}
 _show_summary(all_rows, stored_sleep)
 
 with st.container(border=True, key="daily-log"):
@@ -273,12 +276,12 @@ with st.container(border=True, key="daily-log"):
     original = visible[(page - 1) * size : page * size]
 
     shown = _to_frame(original, [stored_sleep.get(r.day) for r in original])
+    stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
+    mood_options = [*MOOD_OPTIONS.values(), *map(str, stray_moods)]  # (the table needs them listed)
     # fit the table to its rows (plus the header), so few rows leave no empty space below
     table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
     with st.form("health", border=False):
         edited = st.data_editor(
-    stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
-    mood_options = [*MOOD_OPTIONS.values(), *map(str, stray_moods)]  # (the table needs them listed)
             shown.style.map(_sleep_style, subset=["Sleep (h)"]),
             hide_index=True,
             num_rows="fixed",

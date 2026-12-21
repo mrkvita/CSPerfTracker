@@ -87,6 +87,11 @@ class MatchFacade:
         """Matches played on the local (Europe/Prague) days `first` to `last` inclusive."""
         return self._repo.select(user_id, value_range=local_day_bounds(first, last))
 
+    def earliest_played_at(self, user_id: str) -> datetime | None:
+        """Finish time of the oldest stored match (reads one row, not all of them)."""
+        oldest = self._repo.select(user_id, limit=1)
+        return oldest[0].played_at if oldest else None
+
     def latest_played_at(self, user_id: str) -> datetime | None:
         """Finish time of the newest stored match (for incremental refresh)."""
         newest = self._repo.select(user_id, descending=True, limit=1)

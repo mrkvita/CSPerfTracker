@@ -105,6 +105,7 @@ def test_clearing_workouts_removes_them(db: Database) -> None:
     _save(db, DayRow(DAY, endurance_min=None))
     assert db.workouts.list_range(USER, DAY, DAY) == []
 
+
 def test_a_zero_typed_over_a_synced_workout_survives_the_next_sync(db: Database) -> None:
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
     assert _save(db, DayRow(DAY, endurance_min=0, strength_min=0)) == 1
@@ -120,6 +121,7 @@ def test_clearing_the_zero_hands_the_day_back_to_the_sync(db: Database) -> None:
     _save(db, DayRow(DAY, endurance_min=0, strength_min=0))
     _save(db, DayRow(DAY, endurance_min=None, strength_min=None))
     assert db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
+
 
 def test_editing_one_workout_total_validates_the_other(db: Database) -> None:
     db.workouts.merge_synced(

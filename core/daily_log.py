@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 
 from core.db import Database
+from core.models import DayRecord
 from sources.manual import (
     SLEEP_FIELDS,
     WORKOUT_FIELDS,
@@ -19,11 +20,19 @@ from sources.manual import (
 )
 
 
-def load_rows(db: Database, user_id: str, start: date, end: date) -> list[DayRow]:
-    """One row for every day from `start` to `end` inclusive, newest first (empty days too)."""
-    stored = {r.day: row_from_record(r) for r in db.days.list_range(user_id, start, end)}
+def build_rows(records: Sequence[DayRecord], start: date, end: date) -> list[DayRow]:
+    """One row for every day from `start` to `end` inclusive, newest first (empty days too).
+
+    `records` are the stored days (already read by the caller, so one read can serve several uses).
+    """
+    stored = {r.day: row_from_record(r) for r in records}
     days = (end - timedelta(days=i) for i in range((end - start).days + 1))
     return [stored.get(day, DayRow(day=day)) for day in days]
+
+
+def load_rows(db: Database, user_id: str, start: date, end: date) -> list[DayRow]:
+    """`build_rows` for the days stored in the database."""
+    return build_rows(db.days.list_range(user_id, start, end), start, end)
 
 
 def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Sequence[DayRow]) -> int:

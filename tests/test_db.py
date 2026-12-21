@@ -642,6 +642,13 @@ def test_upsert_requires_a_key() -> None:
         repo.upsert_many(USER, [])
 
 
+def test_earliest_match_is_read_without_loading_all(db: Database) -> None:
+    assert db.matches.earliest_played_at(USER) is None
+    early, late = make_match("m1", hour=9), make_match("m2", hour=21)
+    db.matches.upsert_many(USER, [late, early])
+    assert db.matches.earliest_played_at(USER) == early.played_at
+
+
 def test_sleep_hours_is_real_elapsed_time_across_dst(db: Database) -> None:
     prague = ZoneInfo("Europe/Prague")
     spring, autumn = date(2026, 3, 29), date(2026, 10, 25)  # the nights the clocks change
@@ -667,6 +674,7 @@ def test_wake_before_bedtime_in_real_time_is_refused_across_dst(db: Database) ->
     )
     with pytest.raises(ValueError, match="after bedtime"):
         db.days.save_manual(USER, record, ["bedtime", "wake_time"])
+
 
 def test_zero_minute_workout_is_stored_and_counts_as_logged(db: Database) -> None:
     db.workouts.save_manual(USER, DAY, [_manual(DAY, "endurance", 0)])
