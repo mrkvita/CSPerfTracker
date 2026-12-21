@@ -229,9 +229,9 @@ def test_a_workout_belongs_to_the_local_day_it_started() -> None:
 
 
 def test_activities_that_do_not_count_are_skipped_and_counted_by_name() -> None:
-    result = parse_workouts([workout(4), workout(4, 600.0), workout(17), workout(999)])
+    result = parse_workouts([workout(4), workout(4, 600.0), workout(19), workout(999)])
     assert result.workouts == []
-    assert dict(result.skipped) == {"Other 1": 2, "Indoor": 1, "activity 999": 1}
+    assert dict(result.skipped) == {"Other 1": 2, "Ballgames": 1, "activity 999": 1}
 
 
 def test_workouts_shorter_than_a_minute_or_beyond_the_manual_limit_are_skipped() -> None:

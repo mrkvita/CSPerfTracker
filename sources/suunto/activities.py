@@ -135,7 +135,7 @@ class Activity(IntEnum):
 
 
 # Steady cardio you do for a long time: what the "endurance" factor means. Walking and hiking count
-# (my decision); team and ball sports, yoga, `OTHER_n`, `INDOOR` and the like are left out.
+# (my decision); team and ball sports, yoga, `OTHER_n` and the like are left out.
 ENDURANCE: frozenset[Activity] = frozenset(
     {
         Activity.WALKING,
@@ -173,10 +173,12 @@ ENDURANCE: frozenset[Activity] = frozenset(
     }
 )
 
-# Lifting and bodyweight strength work.
+# Lifting and bodyweight strength work. `INDOOR` is Suunto's generic indoor mode: I use it for
+# strength sessions (my decision), so it counts as strength.
 STRENGTH: frozenset[Activity] = frozenset(
     {
         Activity.GYM,
+        Activity.INDOOR,
         Activity.OUTDOOR_GYM,
         Activity.CROSSFIT,
         Activity.KETTLEBELL,

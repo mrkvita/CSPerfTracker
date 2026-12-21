@@ -24,8 +24,8 @@ from sources.suunto.activities import (
         (70, "endurance"),  # trekking
         (85, "endurance"),  # open water swimming
         (23, "strength"),  # gym
+        (17, "strength"),  # indoor
         (4, None),  # other 1
-        (17, None),  # indoor
         (999, None),  # not a Suunto id we know
         (-1, None),
     ],
