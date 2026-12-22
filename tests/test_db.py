@@ -937,3 +937,27 @@ def test_v2_database_is_migrated_to_allow_zero_minute_workouts(tmp_path: Path) -
         ]
         migrated.workouts.save_manual(USER, DAY, [_manual(DAY, "strength", 0)])  # now allowed
     assert _user_version(path) == schema.SCHEMA_VERSION
+
+
+def test_settings_are_stored_per_user_and_overwritten(db: Database) -> None:
+    assert db.settings.get(USER, "theme") is None
+    db.settings.set(USER, "theme", "Midnight")
+    db.settings.set(USER, "theme", "Ember")
+    db.settings.set("someone-else", "theme", "Gruvbox")
+    assert db.settings.get(USER, "theme") == "Ember"
+    assert db.settings.get("someone-else", "theme") == "Gruvbox"
+
+
+def test_a_version_7_database_gets_the_settings_table(tmp_path: Path) -> None:
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE sync_state (user_id TEXT NOT NULL, source TEXT NOT NULL,"
+        " last_synced_at TEXT NOT NULL, PRIMARY KEY (user_id, source));"
+        " PRAGMA user_version = 7;"
+    )
+    conn.close()
+    with Database(path) as migrated:
+        migrated.settings.set(USER, "theme", "Ember")
+        assert migrated.settings.get(USER, "theme") == "Ember"
+    assert _user_version(path) == schema.SCHEMA_VERSION

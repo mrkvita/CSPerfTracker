@@ -11,6 +11,7 @@ from core.db.connection import Connector
 from core.db.facades.day_facade import DAY_SPEC, DayFacade
 from core.db.facades.elo_facade import ELO_SPEC, EloFacade
 from core.db.facades.match_facade import MATCH_SPEC, MatchFacade
+from core.db.facades.settings_facade import SETTINGS_SPEC, SettingsFacade
 from core.db.facades.sync_state_facade import SYNC_STATE_SPEC, SyncStateFacade
 from core.db.facades.workout_facade import WORKOUT_SPEC, WorkoutFacade
 from core.db.repository import Repository
@@ -38,6 +39,7 @@ class Database:
         self.days = DayFacade(Repository(self._connector, DAY_SPEC), workouts)
         self.workouts = WorkoutFacade(workouts)
         self.sync_state = SyncStateFacade(Repository(self._connector, SYNC_STATE_SPEC))
+        self.settings = SettingsFacade(Repository(self._connector, SETTINGS_SPEC))
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
