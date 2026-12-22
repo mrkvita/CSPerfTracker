@@ -407,17 +407,25 @@ tests/
   That file replaces the old "build order"; the order of sources is still FACEIT → Suunto → Leetify → demos.
 - One feature branch per feature (`feature/<name>`), merged to `main` via PR. Never push work straight to `main`,
   except small planning commits (BACKLOG.md / CLAUDE.md).
-- Flow per feature: implement → commit and push the branch → **I look at the work first; Claude opens the
-  PR only when I say so** → run `/review-opus <PR#>` on the open PR (an Opus subagent reviews it and the
+- Flow per feature: implement → commit locally (not pushed yet) → **I look at the work first** → when I say it is
+  ready, push the branch → **Claude opens the PR only when I say so** → run `/review-opus <PR#>` on the open PR (an Opus subagent reviews it and the
   findings are posted on the PR)
   → I review them and tell Claude which to fix. Claude never decides on its own which findings to fix.
+- **Commits stay local until I have checked the work, and history is tidy before it is pushed.** If I ask for a
+  change to something just committed, **amend** that commit. If the change belongs to an earlier commit that is
+  a few commits back, fix it there: `git commit --fixup=<sha>`, then `git rebase --autosquash <base>` (no
+  interactive editor in this environment: run it with `GIT_SEQUENCE_EDITOR=true` so the todo list is taken
+  as it is). Nobody else works on this repo, so rewriting the history of a feature branch is fine, also after
+  it was pushed: then push with `git push --force-with-lease` (only the feature branch, never `main`).
+  Once the PR is open, review fixes follow the next rule instead (one commit per finding).
 - **Commit a feature in slices, not at the end.** While implementing, commit after each coherent layer,
   in build order: database shape / migration, then the facade and its rules, then the source mapping
   and client, then the sync / use case, then the UI, then docs. Each commit leaves Ruff, mypy and
   pytest green and has its tests with it. Never one big commit of the whole feature.
 - **Each review fix gets its own commit**: one commit per finding (the message names it), never several
   findings squeezed into one commit, so each fix can be read and reverted on its own. Run Ruff, mypy and
-  pytest before each of these commits, then push.
+  pytest before each of these commits, then push (these are plain commits on the open PR, not amends, so
+  each finding's thread can point at its commit).
   Once a fix is pushed, resolve that finding's review thread on the PR (reply with the commit); threads for
   findings I decide not to fix are closed too, before merge.
 - The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).

@@ -37,10 +37,23 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
 - [ ] **F12 Polish**: a standing item for minor changes and UI updates (layout, styling, wording, small
   fixes), done on the long-lived branch `feature/ui-polish`. Each change is its own small commit.
   Anything bigger than a small tweak becomes its own feature.
-  So far: required inputs with defaults, colors by value level, minimal look with three themes, Matches
-  layouts with map icons, Home page, Body stats tab, one date picker, shared pager.
+  So far: required inputs with defaults (stored with a saved or synced row), colors by value level, six
+  color themes from `assets/themes.toml` (the last pick is remembered per user), Matches layouts with map
+  icons, Home page, Body stats tab, one date picker, shared pager.
   Done when: I say the batch is ready; then the PR is opened, reviewed and merged as usual, and the next
   batch starts from a fresh `feature/ui-polish`.
+
+- [ ] **F13 Other health data sources** (idea, to explore): manual logging won't scale to other users, so
+  sleep, steps and workouts should come from their own watch or app. Candidates: Strava, Garmin, Fitbit
+  (official APIs, the user clicks "Connect" once), an aggregator such as Terra or Junction (many brands
+  through one API, usually paid), Apple Health / Android Health Connect (vendor neutral, but they live on
+  the phone, so they need a companion app; Google's old Fit web API is being shut down). Each source
+  would be one more `DaySource` adapter (fills the same `DayRecord` / `WorkoutRecord` shapes), connected
+  by official OAuth, never by collecting passwords. Needs the login / per-user work first.
+  Done when: decided which source(s) to support, with a first adapter working.
+- [ ] **F14 Small screens**: the layout on narrow windows and phones (for example eight stat cards in one
+  row truncate their values below about 1000 px; two rows of four would fix that). Own branch.
+  Done when: every page is readable at phone width.
 
 ## Planned sprints
 
