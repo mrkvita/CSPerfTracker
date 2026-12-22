@@ -95,12 +95,12 @@ def _timing(
 
 
 def lifestyle_scores(days: list[DayRecord]) -> dict[date, float]:
-    """Score of every day that has one. A day needs sleep, fall asleep time, wake-up time, coffee
-    and mood, plus enough earlier days to know its usual times; otherwise it has no score.
+    """Score of every day that has one. A day needs sleep, fall asleep time, wake-up time, coffee,
+    mood and warm-up, plus enough earlier days to know its usual times; otherwise it has no score.
 
-    Coffee and mood are required but default when empty: no coffee, normal mood (3). An empty
-    warm-up counts as 0 min. A workout type with 0 min is left out of that day's average, and the
-    weights of the factors that remain are rescaled to add up to 1 again.
+    Coffee, mood and warm-up are required but default when empty: no coffee, normal mood (3), 0 min.
+    A workout type with 0 min is left out of that day's average, and the weights of the factors
+    that remain are rescaled to add up to 1 again.
     """
     warmups = [d.warmup_min or 0 for d in days]
     workouts = {

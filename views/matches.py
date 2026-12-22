@@ -7,6 +7,7 @@ Green is a win or a good number, rose a loss or a bad one (thresholds in `analys
 from __future__ import annotations
 
 from collections import defaultdict
+from math import ceil
 
 import pandas as pd
 import streamlit as st
@@ -15,11 +16,13 @@ from analysis.levels import Level, level
 from analysis.maps import map_icon_url, map_name
 from analysis.summary import summarize, summary_cards
 from core.models import MatchRecord
+from core.pager import clamp_page, reset_page_callback, show_pager
 from core.runtime import get_database, get_settings
-from core.theme import card_key, cell_style
+from core.theme import card_key, cell_style, dim_style
 
 FEED, TABLE, MAPS = "Feed", "Table", "Maps"
 LAYOUTS = (FEED, TABLE, MAPS)
+TABLE_SIZES = (25, 50, 100)  # rows per page of the table
 FEED_STEP = 25  # matches added by each "Show more"
 CARDS_PER_ROW = 4
 CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]  # the K / D / A card holds three numbers: wider
@@ -76,7 +79,20 @@ def _level_style(metric: str, value: object) -> str:
     return cell_style(level(metric, value) if isinstance(value, float) else None)
 
 
-def _show_table(matches: list[MatchRecord]) -> None:
+def _show_table(all_matches: list[MatchRecord]) -> None:
+    """The colored table, one page at a time (the history can be thousands of matches)."""
+    size_label, size_column = st.columns([6, 1.5], vertical_alignment="center")
+    size = size_column.selectbox(
+        "Rows per page",
+        TABLE_SIZES,
+        key="matches_size",
+        label_visibility="collapsed",
+        on_change=reset_page_callback("matches"),
+    )
+    pages = max(1, ceil(len(all_matches) / size))
+    page = clamp_page("matches", pages)
+    size_label.caption(f"{len(all_matches)} matches, newest first")
+    matches = all_matches[(page - 1) * size : page * size]
     table = pd.DataFrame(
         {
             "Played": [m.played_at.replace(tzinfo=None) for m in matches],  # local wall-clock time
@@ -95,6 +111,7 @@ def _show_table(matches: list[MatchRecord]) -> None:
     )
     styled = (
         table.style.map(_result_style, subset=["Result"])
+        .map(lambda _: dim_style(), subset=["Played"])
         .map(lambda v: _level_style("kd", v), subset=["K/D"])
         .map(lambda v: _level_style("adr", v), subset=["ADR"])
         .map(lambda v: _level_style("hs_pct", v), subset=["HS %"])
@@ -110,6 +127,7 @@ def _show_table(matches: list[MatchRecord]) -> None:
             "HS %": st.column_config.NumberColumn(format="%.0f"),
         },
     )
+    show_pager("matches", page, pages)
 
 
 def _show_maps(matches: list[MatchRecord]) -> None:

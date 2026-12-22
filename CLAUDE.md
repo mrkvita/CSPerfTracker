@@ -266,9 +266,9 @@ Treat this as a codebase that may go public, even though today it's one user on 
   - Weights add up to 1: sleep, fall asleep regularity, wake-up regularity, mood, warm-up 0.17 each;
     coffee 0.07; endurance 0.04; strength 0.04. They live in one constants table. On a day when a workout
     type is left out, the remaining weights are rescaled to add up to 1 again.
-  - A day needs sleep, fall asleep time, wake-up time, coffee and mood, otherwise it has no score. Coffee
-    and mood stay required but have defaults that count as entered (decided in F12): coffee no, mood
-    normal (3). Warm-up and workouts default to 0 minutes.
+  - A day needs sleep, fall asleep time, wake-up time, coffee, mood and warm-up, otherwise it has no
+    score. Coffee, mood and warm-up stay required but have defaults that count as entered (decided in
+    F12): coffee no, mood normal (3), warm-up 0 minutes. Workouts default to 0 (a rest day).
   - A min-max factor with only one distinct value so far scores 0.5.
   - Suunto extras (sleep quality, deep/REM, HRV, steps, ...) are not part of the score.
 
@@ -278,8 +278,9 @@ Treat this as a codebase that may go public, even though today it's one user on 
 app.py                   # entry point / router ONLY: st.navigation + shared setup
                          # (load .env, init DB, refresh button). No page content.
 views/                   # one file per page (not "pages/": that name triggers Streamlit's auto-discovery)
-  stats.py               # main page: FACEIT-style stat cards + correlation graphs + day detail
-  health.py              # editable table of daily health data (the input page)
+  home.py                # landing page (default): latest form cards + a tile to each page
+  stats.py               # "Analysis" page: FACEIT-style stat cards + correlation graphs + day detail
+  health.py              # tabs: Daily log (editable table, the input page) + Body stats (Suunto cards)
   matches.py             # stat cards + the match history in three layouts (Feed / Table / Maps)
 core/models.py           # MatchRecord, DayRecord, WorkoutRecord
 core/config.py           # all env / .env access, Settings dataclass
@@ -290,7 +291,10 @@ core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (
                          # sync_days (DaySource -> DB via merge_synced, at most once a day)
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
-core/theme.py            # injects assets/style.css (static file; called from app.py); card_key, cell_style
+core/theme.py            # three color themes (picked in the sidebar, kept in ?theme=) as CSS variables +
+                         # assets/style.css (static; called from app.py); card_key, cell_style
+assets/favicon-<theme>.png # the app icon per color theme (browser tab, sidebar logo, Home), drawn by design/make_favicons.py
+core/pager.py            # first / prev / page number / next / last controls shared by Health and Matches
 sources/base.py          # MatchSource / DaySource protocols
 sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (payload -> records),
                          # source.py (FaceitSource, implements MatchSource + EloSource)
@@ -306,6 +310,7 @@ analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo
 analysis/lifestyle.py     # lifestyle score: scaling rules, WEIGHTS, lifestyle_scores() (F7)
 analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
 analysis/summary.py      # overall numbers + the stat cards shared by the Stats and Matches pages
+analysis/body_stats.py   # Health "Body stats" cards: averages and changes of the Suunto numbers
 analysis/levels.py       # good / ok / bad thresholds per metric: one table that colors cards and cells
 analysis/maps.py         # map icons and names for the Matches page
 analysis/format.py       # text formats shared by pages (duration_text: "45 min", "1.5 h")
@@ -318,14 +323,21 @@ tests/
 ```
 
 ### Pages (from `design/wireframe.pdf`)
-- **Stats** (default page): FACEIT-style stat cards (K/D, K/D/A, HS%, ...) with a date control; below it
-  the correlation graphs: first the link summary (days compared, link, trust, the plain-words sentence),
-  then health-metric dropdown, performance-metric dropdown, date range picker (on the right), then the chart
+- **Home** (landing page, default; F12): the logo, a one-line pitch, "Right now" cards (last match, win rate
+  and ADR over the last 10 matches, whether today is logged) and a tile with a link to each page.
+- **Analysis** (`views/stats.py`, was "Stats"; F12): a title row with the page's one date picker on the right
+  (it applies to the cards and the graph); a "Your stats" card with the FACEIT-style stat cards (K/D, K/D/A,
+  HS%, ...); below it one "Correlation graphs" card: its title, first the link summary (days compared, link,
+  trust, the plain-words sentence),
+  then health-metric dropdown, performance-metric dropdown, then the chart
   (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart (either mode) opens a day
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,
   green won / rose lost, left to right in play order, score and map under each bar); the page scrolls
   to it on a click and it stays open until another day is clicked.
-- **Health**: summary cards over the days on the page shown (so they follow "Days per page", the page and "Hide
+- **Health**: two tabs (F12), "Daily log" and "Body stats". Body stats: a period switch (7 / 30 / 90 days / All)
+  and a card per Suunto number (sleep, sleep quality, deep sleep, REM, sleep heart rate, HRV, steps): the
+  average, its change against the period before and a small line of the daily values (`analysis/body_stats.py`).
+  Daily log: summary cards over the days on the page shown (so they follow "Days per page", the page and "Hide
   empty days") in two rows of three (days logged, avg sleep, avg mood,
   coffee days, workout time as minutes under an hour and hours with a decimal after, avg day score; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
   and "Hide empty days" checkbox (top right of the card), the editable table (one row per day, newest
@@ -345,7 +357,8 @@ tests/
     as its default (decided in F12): coffee No, mood Normal, warm-up and workouts 0; the day score uses
     the same defaults, and an untouched default is not saved (Save compares with the defaults shown).
     Clearing a cell that holds a value still hands it back to the sync. The required columns (Fall
-    asleep, Wake up, Coffee, Mood) are marked with `*` in the header. Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
+    asleep, Wake up, Coffee, Mood, Warm-up) are marked with `*` in the header; the read-only Day column
+    is dimmed. Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse
     from picking an option.
   - The table is inside a form: Save writes only the fields that changed (those become manual; a
     later sync replaces the ones Suunto has a value for). Invalid input (mood 1..5, warm-up 0..240, a negative workout total, sleep > 16 h,

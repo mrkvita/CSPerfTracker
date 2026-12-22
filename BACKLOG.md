@@ -37,6 +37,8 @@ Process, review flow and Definition of Done: see "Development process" in `CLAUD
 - [ ] **F12 Polish**: a standing item for minor changes and UI updates (layout, styling, wording, small
   fixes), done on the long-lived branch `feature/ui-polish`. Each change is its own small commit.
   Anything bigger than a small tweak becomes its own feature.
+  So far: required inputs with defaults, colors by value level, minimal look with three themes, Matches
+  layouts with map icons, Home page, Body stats tab, one date picker, shared pager.
   Done when: I say the batch is ready; then the PR is opened, reviewed and merged as usual, and the next
   batch starts from a fresh `feature/ui-polish`.
 

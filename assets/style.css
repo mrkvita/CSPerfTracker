@@ -1,5 +1,82 @@
 /* Minimal dark look on top of .streamlit/config.toml: flat surfaces, thin borders, muted color
-   accents (no glows or gradients). Static file: no user data ever goes in here. */
+   accents (no glows or gradients). The colors are the variables --bg, --sidebar, --surface,
+   --surface-hover, --panel, --border, --border-hover, --muted, --brand, --brand-hover and --brand-2,
+   which core/theme.py sets for the theme picked in the sidebar. Static file: no user data in here. */
+
+/* page and sidebar backgrounds, and the inputs, follow the theme */
+.stApp {
+  background: var(--bg);
+}
+[data-testid="stHeader"] {
+  background: transparent;
+}
+[data-testid="stSidebar"] {
+  background: var(--sidebar);
+}
+[data-testid="stSelectbox"] [role="group"],
+[data-testid="stDateInputField"],
+[data-testid="stNumberInputContainer"] {
+  background-color: var(--surface) !important;
+}
+[data-testid="stSelectbox"] [role="group"]:focus-within,
+[data-testid="stDateInputField"]:focus-within,
+[data-testid="stNumberInputContainer"]:focus-within {
+  border-color: var(--brand) !important;
+}
+/* the pop-ups: the select's list and the date picker's calendar */
+[data-testid="stSelectboxVirtualDropdown"],
+[data-testid="stDateInputCalendar"] {
+  background-color: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+}
+[role="option"][data-focused="true"] {
+  background-color: var(--surface-hover) !important;
+}
+[role="option"][data-selected="true"] {
+  color: var(--brand) !important;
+}
+/* the calendar's range: the days between are a pale accent, its two ends a solid one */
+[data-testid="stDateInputCalendar"] [data-selected]:not([data-selection-start]):not([data-selection-end]) {
+  background-color: color-mix(in srgb, var(--brand) 15%, transparent) !important;
+}
+[data-testid="stDateInputCalendar"] [data-selection-start]:not([data-selection-end]) {
+  background-image: linear-gradient(to right, transparent 50%, color-mix(in srgb, var(--brand) 15%, transparent) 50%) !important;
+}
+[data-testid="stDateInputCalendar"] [data-selection-end]:not([data-selection-start]) {
+  background-image: linear-gradient(to left, transparent 50%, color-mix(in srgb, var(--brand) 15%, transparent) 50%) !important;
+}
+[data-testid="stDateInputCalendar"] [data-selection-start]::after,
+[data-testid="stDateInputCalendar"] [data-selection-end]::after {
+  background-color: var(--brand) !important;
+  outline-color: var(--brand) !important;
+}
+[data-testid="stSegmentedControl"] button[kind="segmented_controlActive"],
+[data-testid="stBaseButton-segmented_controlActive"] {
+  border-color: var(--brand) !important;
+  color: var(--brand) !important;
+}
+a {
+  color: var(--brand);
+}
+/* Streamlit's own widgets take the theme's accent instead of the pink of config.toml */
+[data-testid="stRadioOption"][data-selected="true"] > div > div:first-child {
+  background-color: var(--brand) !important;
+  border-color: var(--brand) !important;
+}
+[data-testid="stCheckbox"] label:has(input:checked) > div:first-of-type {
+  background-color: var(--brand) !important;
+  border-color: var(--brand) !important;
+}
+[data-testid="stTab"][data-selected="true"],
+[data-testid="stTab"][data-selected="true"] p {
+  color: var(--brand) !important;
+}
+[data-testid="stTab"] .react-aria-SelectionIndicator {
+  background-color: var(--brand) !important;
+}
+:focus-visible {
+  outline-color: var(--brand);
+}
 
 /* page title and section headings: plain, no decoration */
 h1 {
@@ -16,64 +93,64 @@ h2, h3,
 
 /* widget labels and captions */
 [data-testid="stWidgetLabel"] p {
-  color: #8b93a7;
+  color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
 }
 .st-key-size-label p {
-  color: #8b93a7;
+  color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
   text-align: right;
   white-space: nowrap;
 }
 [data-testid="stCaptionContainer"] {
-  color: #8b93a7;
+  color: var(--muted);
 }
 
 /* metric cards: flat, one accent color each (keys set in views/health.py), shown as a top line
    and the colored value */
 [class*="st-key-card-"] {
-  --accent: #6c8cff;
-  border: 1px solid #262b36 !important;
+  --accent: var(--brand);
+  border: 1px solid var(--border) !important;
   border-top: 2px solid var(--accent) !important;
   border-radius: 12px;
-  background: #151821;
+  background: var(--surface);
   transition: border-color 0.2s ease, background 0.2s ease;
 }
 [class*="st-key-card-"]:hover {
-  border-color: #353b4a !important;
+  border-color: var(--border-hover) !important;
   border-top-color: var(--accent) !important;
-  background: #181c26;
+  background: var(--surface-hover);
 }
-.st-key-card-days    { --accent: #6c8cff; }
-.st-key-card-sleep   { --accent: #8b7cf6; }
-.st-key-card-mood    { --accent: #e8905b; }
-.st-key-card-coffee  { --accent: #e8b04b; }
+.st-key-card-days    { --accent: var(--brand); }
+.st-key-card-sleep   { --accent: var(--brand-2); }
+.st-key-card-mood    { --accent: #ff8a4c; }
+.st-key-card-coffee  { --accent: #ffb547; }
 .st-key-card-workout { --accent: #3ecf8e; }
-.st-key-card-score   { --accent: #8b7cf6; }
+.st-key-card-score   { --accent: var(--brand-2); }
 /* Stats page cards (matches and elo keep the default blue) */
 .st-key-card-winrate { --accent: #3ecf8e; }
-.st-key-card-kd      { --accent: #8b7cf6; }
-.st-key-card-kda     { --accent: #6c8cff; }
-.st-key-card-kr      { --accent: #f06a85; }
-.st-key-card-adr     { --accent: #e8b04b; }
-.st-key-card-hs      { --accent: #e8905b; }
+.st-key-card-kd      { --accent: var(--brand-2); }
+.st-key-card-kda     { --accent: var(--brand); }
+.st-key-card-kr      { --accent: #ff5a5f; }
+.st-key-card-adr     { --accent: #ffb547; }
+.st-key-card-hs      { --accent: #ff8a4c; }
 /* day detail cards: performance blue, health violet */
-[class*="st-key-card-day-perf-"]   { --accent: #6c8cff; }
-[class*="st-key-card-day-health-"] { --accent: #8b7cf6; }
+[class*="st-key-card-day-perf-"]   { --accent: var(--brand); }
+[class*="st-key-card-day-health-"] { --accent: var(--brand-2); }
 /* mood: 1 (very bad) .. 5 (very good), rose through amber to green */
-.st-key-card-mood-1 { --accent: #f06a85; }
-.st-key-card-mood-2 { --accent: #e8905b; }
-.st-key-card-mood-3 { --accent: #e8b04b; }
+.st-key-card-mood-1 { --accent: #ff5a5f; }
+.st-key-card-mood-2 { --accent: #ff8a4c; }
+.st-key-card-mood-3 { --accent: #ffb547; }
 .st-key-card-mood-4 { --accent: #8fd16b; }
 .st-key-card-mood-5 { --accent: #3ecf8e; }
 /* value levels (core/theme.py card_key): green good, amber ok, rose bad; after the base colors */
 [class*="st-key-card-"][class*="-lvl-good"] { --accent: #3ecf8e; }
-[class*="st-key-card-"][class*="-lvl-ok"]   { --accent: #e8b04b; }
-[class*="st-key-card-"][class*="-lvl-bad"]  { --accent: #f06a85; }
+[class*="st-key-card-"][class*="-lvl-ok"]   { --accent: #ffb547; }
+[class*="st-key-card-"][class*="-lvl-bad"]  { --accent: #ff5a5f; }
 [class*="st-key-card-"] [data-testid="stMetricLabel"] p {
-  color: #8b93a7;
+  color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
 }
@@ -104,22 +181,47 @@ h2, h3,
   font-size: 1.35rem;
 }
 
+/* images can't be enlarged: no full-screen button (the logo, the map icons) */
+[data-testid="stImage"] [data-testid="StyledFullScreenButton"],
+[data-testid="stImage"] button {
+  display: none !important;
+}
+
 /* Matches page: a card per match, edge colored by the result; a card per map */
 [class*="st-key-match-"] {
-  border: 1px solid #262b36 !important;
-  border-left: 3px solid #8b93a7 !important;
+  border: 1px solid var(--border) !important;
+  border-left: 3px solid var(--muted) !important;
   border-radius: 10px;
-  background: #151821;
+  background: var(--surface);
   padding: 0.15rem 0.4rem;
   transition: background 0.2s ease;
 }
 [class*="st-key-match-"]:hover {
-  background: #181c26;
+  background: var(--surface-hover);
 }
 [class*="st-key-match-win-"]  { border-left-color: #3ecf8e !important; }
-[class*="st-key-match-loss-"] { border-left-color: #f06a85 !important; }
-[class*="st-key-card-map-"] {
+[class*="st-key-match-loss-"] { border-left-color: #ff5a5f !important; }
+[class*="st-key-card-map-"],
+[class*="st-key-card-last"],
+[class*="st-key-card-form"],
+[class*="st-key-card-today"],
+[class*="st-key-card-body-"] {
   height: auto;
+}
+
+/* Home page: the hero and the page tiles */
+.st-key-hero {
+  padding: 0.5rem 0 0.75rem;
+}
+[class*="st-key-tile-"] {
+  border: 1px solid var(--border) !important;
+  border-radius: 14px;
+  background: var(--surface);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+[class*="st-key-tile-"]:hover {
+  border-color: var(--brand) !important;
+  background: var(--surface-hover);
 }
 
 /* panels: the daily-log card, the Stats page's stat cards and correlation graphs */
@@ -127,9 +229,9 @@ h2, h3,
 .st-key-stats-panel,
 .st-key-graph-panel,
 .st-key-detail-panel {
-  border: 1px solid #262b36 !important;
+  border: 1px solid var(--border) !important;
   border-radius: 14px;
-  background: #12151b;
+  background: var(--panel);
 }
 
 /* charts: transparent, so they take the panel's color instead of a darker rectangle */
@@ -153,21 +255,21 @@ h2, h3,
 /* primary buttons: solid accent */
 [data-testid="stBaseButton-primary"],
 [data-testid="stBaseButton-primaryFormSubmit"] {
-  background: #6c8cff;
+  background: var(--brand);
   border: 0;
-  color: #0b0d11;
+  color: #fff;
   font-weight: 600;
   transition: background 0.15s ease;
 }
 [data-testid="stBaseButton-primary"]:hover,
 [data-testid="stBaseButton-primaryFormSubmit"]:hover {
-  background: #849fff;
-  color: #0b0d11;
+  background: var(--brand-hover);
+  color: #fff;
 }
 
 /* sidebar */
 [data-testid="stSidebar"] {
-  border-right: 1px solid #262b36;
+  border-right: 1px solid var(--border);
 }
 
 /* the table's dropdowns have a blank entry for "no value": label it */
@@ -176,7 +278,7 @@ h2, h3,
 }
 
 /* page controls: compact, so the whole row fits a phone */
-.st-key-pager button {
+[class*="st-key-pager"] button {
   min-width: 2.4rem;
   padding-left: 0.4rem;
   padding-right: 0.4rem;

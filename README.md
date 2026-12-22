@@ -42,9 +42,10 @@ score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that co
   A day without a baseline gets no score.
 - **Rest days:** a workout type with 0 minutes is left out of the average, so the other weights are
   rescaled to add up to 1. Resting does not lower the score.
-- **Required inputs:** sleep, fall asleep time, wake-up time, coffee and mood. A day missing sleep or a
-  time has no score. Coffee and mood are still required, but they have defaults that count as if they
-  were entered: coffee no, mood normal (3). An empty warm-up or workout counts as 0 minutes.
+- **Required inputs:** sleep, fall asleep time, wake-up time, coffee, mood and warm-up. A day missing
+  sleep or a time has no score. Coffee, mood and warm-up are still required, but they have defaults that
+  count as if they were entered: coffee no, mood normal (3), warm-up 0 minutes. An empty workout counts
+  as 0 minutes (a rest day).
 - **Known limitation:** timing is measured on a clock that wraps at noon (fall asleep) and at midnight
   (wake-up). If your usual fall asleep time drifts to around 11:00, falling asleep at 12:30 counts as
   about 22 h away and scores 0, although it is 1.5 h away. Wake-up times near midnight have the same

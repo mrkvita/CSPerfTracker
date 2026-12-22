@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+from analysis.body_stats import body_cards
 from analysis.format import duration_text
 from analysis.levels import level
 from analysis.lifestyle import lifestyle_scores
@@ -28,8 +29,9 @@ from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
 from core.models import DayRecord
+from core.pager import clamp_page, reset_page_callback, show_pager
 from core.runtime import get_database, get_settings
-from core.theme import card_key, cell_style
+from core.theme import card_key, cell_style, dim_style
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
 SLEEP_HELP = (
@@ -98,6 +100,12 @@ def _with_defaults(row: DayRow) -> DayRow:
         endurance_min=row.endurance_min or 0,
         strength_min=row.strength_min or 0,
     )
+
+
+def _is_empty(row: DayRow) -> bool:
+    """Nothing logged: every cell is empty or just its default (a day with stored workout totals
+    of 0 is as empty as one with no row at all)."""
+    return _with_defaults(row) == _with_defaults(DayRow(day=row.day))
 
 
 def _clock_text(value: time | None) -> str | None:
@@ -179,13 +187,14 @@ def _from_frame(frame: pd.DataFrame) -> list[DayRow]:
 
 
 CARDS_PER_ROW = 3
+MIN_SPARK_POINTS = 2  # a line needs two points
 
 
 def _show_summary(
     rows: list[DayRow], stored_sleep: dict[date, float | None], day_scores: dict[date, float]
 ) -> None:
     """Metric cards over the given days (the page on screen)."""
-    logged = sum(1 for r in rows if r != DayRow(day=r.day))
+    logged = sum(1 for r in rows if not _is_empty(r))
     sleeps = [h for h in stored_sleep.values() if h is not None]
     moods = [r.mood for r in rows if r.mood in MOOD_OPTIONS]  # (stray values stay out of the mean)
     coffee = [r.coffee for r in rows if r.coffee is not None]
@@ -226,6 +235,40 @@ def _show_summary(
         for column, (key, label, value) in zip(st.columns(CARDS_PER_ROW), row, strict=False):
             with column, st.container(border=True, key=f"card-{key}"):
                 st.metric(label, value, border=False)
+
+
+BODY_PERIODS = {"7 days": 7, "30 days": 30, "90 days": 90, "All": None}
+DEFAULT_BODY_PERIOD = "30 days"
+
+
+def _show_body(stored_days: list[DayRecord], today: date) -> None:
+    """Body stats tab: a card per Suunto number (average over the period, its change against the
+    period before, a small line of the daily values)."""
+    period = st.segmented_control(
+        "Period",
+        list(BODY_PERIODS),
+        default=DEFAULT_BODY_PERIOD,
+        key="health_body_period",
+        label_visibility="collapsed",
+    )
+    cards = body_cards(stored_days, today, BODY_PERIODS[period or DEFAULT_BODY_PERIOD])
+    if not any(card.series for card in cards):
+        st.info("No Suunto numbers in this period yet. Press **Sync Suunto** in the sidebar.")
+        return
+    for start in range(0, len(cards), CARDS_PER_ROW):
+        row = cards[start : start + CARDS_PER_ROW]
+        for column, card in zip(st.columns(CARDS_PER_ROW), row, strict=False):
+            key = card_key(f"body-{card.key}", card.level)
+            with column, st.container(border=True, key=key):
+                st.metric(
+                    card.label,
+                    card.value,
+                    delta=card.change,
+                    delta_color="inverse" if card.lower_is_better else "normal",
+                    chart_data=card.series if len(card.series) >= MIN_SPARK_POINTS else None,
+                    chart_type="line",
+                    border=False,
+                )
 
 
 def _pin_today() -> None:
@@ -272,231 +315,172 @@ def _flash(show: Callable[..., object], text: str, icon: str) -> None:
         show(text, icon=icon)
 
 
-def _first_page() -> None:
-    st.session_state["health_page"] = 1
-
-
-def _go_to(page: int) -> None:
-    st.session_state["health_page"] = page
-
-
 st.title(":material/monitor_heart: Health")
 st.caption("Fill in your day, then press **Save**. Suunto values (when synced) show up here too.")
+log_tab, body_tab = st.tabs(["Daily log", "Body stats"])
 stored_days = db.days.list_range(user_id, date.min, today)  # read once, used three times below
 first_day = _first_day(today, stored_days)
 all_rows = build_rows(stored_days, first_day, today)
 stored_sleep = {d.day: d.sleep_hours for d in stored_days}
 stored_quality = {d.day: d.sleep_quality for d in stored_days}
 day_scores = lifestyle_scores(stored_days)
-summary = st.container()  # filled below, once the page (and so the days it covers) is known
+with body_tab:
+    _show_body(stored_days, today)
+with log_tab:
+    summary = st.container()  # filled below, once the page (and so the days it covers) is known
 
-with st.container(border=True, key="daily-log"):
-    title_column, size_label, size_column, hide_column = st.columns(
-        [6, 1.6, 1.2, 2.2], vertical_alignment="center"
-    )
-    title_column.subheader(":material/edit_calendar: Daily log")
-    with size_label.container(key="size-label"):
-        st.markdown("Days per page")
-    size = size_column.selectbox(
-        "Days per page",
-        PAGE_SIZES,
-        label_visibility="collapsed",
-        index=PAGE_SIZES.index(DEFAULT_PAGE_SIZE),
-        key="health_size",
-        on_change=_first_page,
-        width="stretch",
-    )
-    hide_empty = hide_column.checkbox(
-        "Hide empty days",
-        key="health_hide_empty",
-        on_change=_first_page,
-        help="Days with nothing entered are left out of the table (today always stays).",
-    )
-
-    # Days to page through (newest first); an empty day has nothing in any editable column.
-    visible = [
-        r for r in all_rows if not (hide_empty and r.day != today and r == DayRow(day=r.day))
-    ]
-    pages = max(1, ceil(len(visible) / size))
-    page = min(max(1, st.session_state.get("health_page", 1)), pages)
-    st.session_state["health_page"] = page  # (clamped: the size or the filter may have shrunk it)
-    original = visible[(page - 1) * size : page * size]
-    with summary:  # the cards cover the days of this page, so they follow "Days per page"
-        on_page = {r.day for r in original}
-        _show_summary(
-            original,
-            {day: hours for day, hours in stored_sleep.items() if day in on_page},
-            {day: score for day, score in day_scores.items() if day in on_page},
+    with st.container(border=True, key="daily-log"):
+        title_column, size_label, size_column, hide_column = st.columns(
+            [6, 1.6, 1.2, 2.2], vertical_alignment="center"
         )
-
-    # The table shows defaults for what is empty; they are also the baseline the edits are compared
-    # with, so an untouched default is not saved as a manual value.
-    baseline = [_with_defaults(r) for r in original]
-    shown = _to_frame(
-        baseline,
-        [stored_sleep.get(r.day) for r in original],
-        [stored_quality.get(r.day) for r in original],
-        [day_scores.get(r.day) for r in original],
-    )
-    stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
-    mood_options = [*MOOD_OPTIONS.values(), *map(str, stray_moods)]  # (the table needs them listed)
-    # fit the table to its rows (plus the header), so few rows leave no empty space below
-    table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
-    with st.form("health", border=False):
-        edited = st.data_editor(
-            shown.style.map(_sleep_style, subset=["Sleep (h)"])
-            .map(_quality_style, subset=["Sleep quality (%)"])
-            .map(_score_style, subset=["Day score"]),
-            hide_index=True,
-            num_rows="fixed",
-            width="stretch",
-            height=table_height,
-            row_height=ROW_HEIGHT,
-            disabled=["Day", "Sleep (h)", "Sleep quality (%)", "Day score"],
-            column_config={
-                "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
-                "Fall asleep": st.column_config.TextColumn(
-                    "Fall asleep *",
-                    max_chars=8,
-                    help=f"{REQUIRED_HELP} {SLEEP_HELP}",
-                ),
-                "Wake up": st.column_config.TextColumn(
-                    "Wake up *", max_chars=8, help=f"{REQUIRED_HELP} {SLEEP_HELP}"
-                ),
-                "Sleep (h)": st.column_config.NumberColumn(
-                    "Sleep (h)",
-                    format="%.1f",
-                    help="Calculated from fall asleep and wake up, after saving.",
-                ),
-                "Sleep quality (%)": st.column_config.NumberColumn(
-                    "Sleep quality (%)",
-                    format="%.0f",
-                    help="From Suunto only (how well you regenerated); empty for days without it.",
-                ),
-                "Day score": st.column_config.NumberColumn(
-                    "Day score",
-                    format="%.2f",
-                    help=(
-                        "Lifestyle score of the day (0 to 1), after saving. Needs fall asleep, "
-                        "wake up, coffee and mood (the last two default to No and Normal), and "
-                        "a week of earlier days for your usual times."
-                    ),
-                ),
-                "Coffee": st.column_config.SelectboxColumn(
-                    "Coffee *",
-                    help=f"{REQUIRED_HELP} Empty counts as No.",
-                    options=list(COFFEE_OPTIONS.values()),
-                    required=False,  # (True would stop the mouse from picking an option)
-                    width="medium",
-                ),
-                "Endurance (min)": st.column_config.NumberColumn(
-                    "Endurance (min)", min_value=0, step=1
-                ),
-                "Strength (min)": st.column_config.NumberColumn(
-                    "Strength (min)", min_value=0, step=1
-                ),
-                "Mood": st.column_config.SelectboxColumn(
-                    "Mood *",
-                    help=f"{REQUIRED_HELP} Empty counts as Normal.",
-                    options=mood_options,
-                    required=False,  # (True would stop the mouse from picking an option)
-                    width="medium",
-                ),
-                "Warm-up (min)": st.column_config.NumberColumn(
-                    "Warm-up (min)",
-                    min_value=0,
-                    max_value=240,
-                    step=1,
-                    help="Minutes of deathmatch before playing",
-                ),
-            },
-        )
-        submitted = st.form_submit_button(
-            "Save changes",
-            type="primary",
-            icon=":material/save:",
-            width="stretch",
-            on_click=_pin_today,
-        )
-
-    # Messages under the Save button. "Saved" comes from the rerun that follows a save.
-    if saved_message := st.session_state.pop("health_saved", None):
-        _flash(st.success, saved_message, ":material/check_circle:")
-    if submitted:
-        try:
-            saved = save_rows(db, user_id, baseline, _from_frame(edited))
-        except ManualInputError as exc:
-            for message in exc.errors:  # stay until the next save: they need reading
-                st.error(literal(message), icon=":material/error:")
-        else:
-            if saved:
-                st.session_state["health_saved"] = f"Saved {saved} day{'s' if saved != 1 else ''}."
-                st.rerun()  # reload the table from the database (and reset the editor's edits)
-            _flash(st.info, "Nothing changed.", ":material/info:")
-
-    # Page controls under the table. (Unsaved edits are lost when the page changes.)
-    # A horizontal container, not columns: columns stack on a phone, this stays one row.
-    with st.container(
-        horizontal=True,
-        horizontal_alignment="center",
-        vertical_alignment="center",
-        wrap=False,
-        gap="xsmall",
-        key="pager",
-    ):
-        st.button(
-            "",
-            icon=":material/first_page:",
-            key="health_first",
-            disabled=page == 1,
-            on_click=_go_to,
-            args=(1,),
-            width="content",
-            help="First page",
-        )
-        st.button(
-            "",
-            icon=":material/chevron_left:",
-            key="health_prev",
-            disabled=page == 1,
-            on_click=_go_to,
-            args=(page - 1,),
-            width="content",
-            help="Previous page",
-        )
-        st.number_input(
-            "Page",
-            min_value=1,
-            max_value=pages,
-            step=1,
-            key="health_page",
+        title_column.subheader(":material/edit_calendar: Daily log")
+        with size_label.container(key="size-label"):
+            st.markdown("Days per page")
+        size = size_column.selectbox(
+            "Days per page",
+            PAGE_SIZES,
             label_visibility="collapsed",
-            width=84,
+            index=PAGE_SIZES.index(DEFAULT_PAGE_SIZE),
+            key="health_size",
+            on_change=reset_page_callback("health"),
+            width="stretch",
         )
-        st.markdown(f"of **{pages}**", width="content")
-        st.button(
-            "",
-            icon=":material/chevron_right:",
-            key="health_next",
-            disabled=page == pages,
-            on_click=_go_to,
-            args=(page + 1,),
-            width="content",
-            help="Next page",
+        hide_empty = hide_column.checkbox(
+            "Hide empty days",
+            key="health_hide_empty",
+            on_change=reset_page_callback("health"),
+            help="Days with nothing entered are left out of the table (today always stays).",
         )
-        st.button(
-            "",
-            icon=":material/last_page:",
-            key="health_last",
-            disabled=page == pages,
-            on_click=_go_to,
-            args=(pages,),
-            width="content",
-            help="Last page",
+
+        # Days to page through (newest first); an empty day has nothing in any editable column.
+        visible = [r for r in all_rows if not (hide_empty and r.day != today and _is_empty(r))]
+        pages = max(1, ceil(len(visible) / size))
+        page = clamp_page("health", pages)
+        original = visible[(page - 1) * size : page * size]
+        with summary:  # the cards cover the days of this page, so they follow "Days per page"
+            on_page = {r.day for r in original}
+            _show_summary(
+                original,
+                {day: hours for day, hours in stored_sleep.items() if day in on_page},
+                {day: score for day, score in day_scores.items() if day in on_page},
+            )
+
+        # The table shows defaults for what is empty; they are also the baseline the edits are
+        # compared with, so an untouched default is not saved as a manual value.
+        baseline = [_with_defaults(r) for r in original]
+        shown = _to_frame(
+            baseline,
+            [stored_sleep.get(r.day) for r in original],
+            [stored_quality.get(r.day) for r in original],
+            [day_scores.get(r.day) for r in original],
         )
-    st.caption(
-        f"Showing {len(original)} of {len(visible)} days"
-        + (f" ({len(all_rows) - len(visible)} empty hidden)" if hide_empty else "")
-        + ". Save before changing page. \\* Required for the day score (empty coffee and mood "
-        "count as No and Normal). Empty warm-up and workouts count as 0."
-    )
+        stray_moods = sorted({r.mood for r in original if r.mood is not None} - MOOD_OPTIONS.keys())
+        mood_options = [
+            *MOOD_OPTIONS.values(),
+            *map(str, stray_moods),
+        ]  # (the table needs them listed)
+        # fit the table to its rows (plus the header), so few rows leave no empty space below
+        table_height = min(MAX_TABLE_HEIGHT, (len(original) + 1) * ROW_HEIGHT + TABLE_SLACK)
+        with st.form("health", border=False):
+            edited = st.data_editor(
+                shown.style.map(_sleep_style, subset=["Sleep (h)"])
+                .map(_quality_style, subset=["Sleep quality (%)"])
+                .map(_score_style, subset=["Day score"])
+                .map(lambda _: dim_style(), subset=["Day"]),  # read-only and secondary: dimmed
+                hide_index=True,
+                num_rows="fixed",
+                width="stretch",
+                height=table_height,
+                row_height=ROW_HEIGHT,
+                disabled=["Day", "Sleep (h)", "Sleep quality (%)", "Day score"],
+                column_config={
+                    "Day": st.column_config.DateColumn(format="ddd D MMM", pinned=True),
+                    "Fall asleep": st.column_config.TextColumn(
+                        "Fall asleep *",
+                        max_chars=8,
+                        help=f"{REQUIRED_HELP} {SLEEP_HELP}",
+                    ),
+                    "Wake up": st.column_config.TextColumn(
+                        "Wake up *", max_chars=8, help=f"{REQUIRED_HELP} {SLEEP_HELP}"
+                    ),
+                    "Sleep (h)": st.column_config.NumberColumn(
+                        "Sleep (h)",
+                        format="%.1f",
+                        help="Calculated from fall asleep and wake up, after saving.",
+                    ),
+                    "Sleep quality (%)": st.column_config.NumberColumn(
+                        "Sleep quality (%)",
+                        format="%.0f",
+                        help="From Suunto only (how well you regenerated); empty without it.",
+                    ),
+                    "Day score": st.column_config.NumberColumn(
+                        "Day score",
+                        format="%.2f",
+                        help=(
+                            "Lifestyle score of the day (0 to 1), after saving. Needs fall asleep, "
+                            "wake up, coffee, mood and warm-up (the last three default to No, "
+                            "Normal and 0), and a week of earlier days for your usual times."
+                        ),
+                    ),
+                    "Coffee": st.column_config.SelectboxColumn(
+                        "Coffee *",
+                        help=f"{REQUIRED_HELP} Empty counts as No.",
+                        options=list(COFFEE_OPTIONS.values()),
+                        required=False,  # (True would stop the mouse from picking an option)
+                        width="medium",
+                    ),
+                    "Endurance (min)": st.column_config.NumberColumn(
+                        "Endurance (min)", min_value=0, step=1
+                    ),
+                    "Strength (min)": st.column_config.NumberColumn(
+                        "Strength (min)", min_value=0, step=1
+                    ),
+                    "Mood": st.column_config.SelectboxColumn(
+                        "Mood *",
+                        help=f"{REQUIRED_HELP} Empty counts as Normal.",
+                        options=mood_options,
+                        required=False,  # (True would stop the mouse from picking an option)
+                        width="medium",
+                    ),
+                    "Warm-up (min)": st.column_config.NumberColumn(
+                        "Warm-up (min) *",
+                        min_value=0,
+                        max_value=240,
+                        step=1,
+                        help=f"{REQUIRED_HELP} Deathmatch minutes before playing. Empty is 0.",
+                    ),
+                },
+            )
+            submitted = st.form_submit_button(
+                "Save changes",
+                type="primary",
+                icon=":material/save:",
+                width="stretch",
+                on_click=_pin_today,
+            )
+
+        # Messages under the Save button. "Saved" comes from the rerun that follows a save.
+        if saved_message := st.session_state.pop("health_saved", None):
+            _flash(st.success, saved_message, ":material/check_circle:")
+        if submitted:
+            try:
+                saved = save_rows(db, user_id, baseline, _from_frame(edited))
+            except ManualInputError as exc:
+                for message in exc.errors:  # stay until the next save: they need reading
+                    st.error(literal(message), icon=":material/error:")
+            else:
+                if saved:
+                    st.session_state["health_saved"] = (
+                        f"Saved {saved} day{'s' if saved != 1 else ''}."
+                    )
+                    st.rerun()  # reload the table from the database (and reset the editor's edits)
+                _flash(st.info, "Nothing changed.", ":material/info:")
+
+        # Page controls under the table. (Unsaved edits are lost when the page changes.)
+        show_pager("health", page, pages)
+        st.caption(
+            f"Showing {len(original)} of {len(visible)} days"
+            + (f" ({len(all_rows) - len(visible)} empty hidden)" if hide_empty else "")
+            + ". Save before changing page. \\* Required for the day score (empty coffee, mood "
+            "and warm-up count as No, Normal and 0). Empty workouts count as 0 too."
+        )

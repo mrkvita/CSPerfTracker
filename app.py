@@ -12,7 +12,7 @@ import streamlit as st
 from core.markdown import literal
 from core.refresh import refresh_matches, sync_days
 from core.runtime import get_database, get_settings
-from core.theme import apply_theme
+from core.theme import DEFAULT_THEME, THEME_KEY, THEMES, apply_theme, favicon_path
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
 from sources.suunto import SuuntoClient, SuuntoError, SuuntoSource
 from sources.suunto.activities import classify
@@ -84,7 +84,13 @@ def sync_suunto(full: bool = False) -> None:
                 st.sidebar.info(f"Saved, but not counted as endurance or strength: {skipped}.")
 
 
-st.set_page_config(page_title="CS2 performance tracker", layout="wide")
+if THEME_KEY not in st.session_state:  # a refresh keeps the theme through the address (?theme=)
+    wanted = st.query_params.get("theme", DEFAULT_THEME)
+    st.session_state[THEME_KEY] = wanted if wanted in THEMES else DEFAULT_THEME
+st.set_page_config(
+    page_title="CS2 performance tracker", page_icon=str(favicon_path()), layout="wide"
+)
+st.logo(str(favicon_path()), size="large")
 get_database()  # shared setup: DB is ready before any page runs
 # which synced activities count is decided in code: stored workouts are re-sorted on every run
 get_database().workouts.reclassify(get_settings().user_id, classify)
@@ -109,8 +115,23 @@ with st.sidebar:
         if last_suunto:
             st.caption(f"Last Suunto sync: {last_suunto.astimezone():%Y-%m-%d %H:%M}")
 
+
+def _remember_theme() -> None:
+    st.query_params["theme"] = st.session_state[THEME_KEY]
+
+
+with st.sidebar:
+    st.divider()
+    st.selectbox(
+        "Color theme",
+        list(THEMES),
+        key=THEME_KEY,
+        on_change=_remember_theme,
+    )
+
 pages = [
-    st.Page("views/stats.py", title="Stats", icon=":material/query_stats:", default=True),
+    st.Page("views/home.py", title="Home", icon=":material/home:", default=True),
+    st.Page("views/stats.py", title="Analysis", icon=":material/query_stats:"),
     st.Page("views/health.py", title="Health", icon=":material/monitor_heart:"),
     st.Page("views/matches.py", title="Matches", icon=":material/sports_esports:"),
 ]

@@ -4,7 +4,7 @@ toolbarMode = "minimal"  # no Deploy button
 
 [theme]
 base = "dark"
-primaryColor = "#6c8cff"
+primaryColor = "#ff4fa8"
 backgroundColor = "#0f1115"
 secondaryBackgroundColor = "#171a21"
 textColor = "#e6e8ee"
@@ -21,13 +21,13 @@ headingFont = "Inter, 'Segoe UI', system-ui, sans-serif"
 headingFontWeights = [650, 600, 600]
 metricValueFontSize = "2rem"
 metricValueFontWeight = 650
-linkColor = "#6c8cff"
+linkColor = "#ff4fa8"
 greenColor = "#3ecf8e"
-redColor = "#f06a85"
-orangeColor = "#e8905b"
-yellowColor = "#e8b04b"
-blueColor = "#6c8cff"
-violetColor = "#8b7cf6"
+redColor = "#ff5a5f"
+orangeColor = "#ff8a4c"
+yellowColor = "#ffb547"
+blueColor = "#b57bff"
+violetColor = "#b57bff"
 
 [theme.sidebar]
 backgroundColor = "#0b0d11"

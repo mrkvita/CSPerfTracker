@@ -39,11 +39,10 @@ from core.config import LOCAL_TIMEZONE
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
 from core.runtime import get_database, get_settings
-from core.theme import card_key
+from core.theme import card_key, get_palette
 
-STAT_COLOR = "#6c8cff"  # same blue / rose as the page theme (assets/style.css)
-FACTOR_COLOR = "#f06a85"
-WIN_COLOR = "#3ecf8e"
+WIN_COLOR = "#3ecf8e"  # (the chart lines take the theme's two accents)
+LOSS_COLOR = "#ff5a5f"
 LINE_MODE = "Line over time"
 SCATTER_MODE = "Scatter"
 CHART_KEY = "graph-chart"
@@ -92,16 +91,12 @@ CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]
 
 
 def show_cards(
-    matches: list[MatchRecord], snapshots: list[EloSnapshot], low: date, high: date
+    matches: list[MatchRecord], snapshots: list[EloSnapshot], first: date, last: date
 ) -> None:
-    """One panel (wireframe): title and date control on top, one row of cards below."""
+    """One panel (wireframe): title on top, one row of cards for the picked dates below."""
     with st.container(border=True, key="stats-panel"):
-        title, range_col = st.columns([3, 1], vertical_alignment="center")
-        title.subheader("Your stats")
-        with range_col:
-            picked = pick_range("Dates", "cards-range", low, high)
-        if picked is not None:
-            _card_row(matches, snapshots, *picked)
+        st.subheader("Your stats")
+        _card_row(matches, snapshots, first, last)
 
 
 def _card_row(
@@ -168,7 +163,7 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             y=points["stat"],
             name=stat,
             mode="lines+markers",
-            line={"color": STAT_COLOR},
+            line={"color": get_palette().brand},
             marker={"size": MARKER_SIZE},
             customdata=points[["iso"]],
             hovertemplate="%{x}<br>" + stat + ": %{y:.1f}<extra></extra>",
@@ -181,16 +176,16 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
             y=points["factor"],
             name=factor.label,
             mode="lines+markers",
-            line={"color": FACTOR_COLOR},
+            line={"color": get_palette().brand_2},
             marker={"size": MARKER_SIZE},
             customdata=points[["iso", "shown"]],
             hovertemplate="%{x}<br>" + factor.label + ": %{customdata[1]}<extra></extra>",
         ),
         secondary_y=True,
     )
-    figure.update_yaxes(title_text=stat, color=STAT_COLOR, secondary_y=False)
+    figure.update_yaxes(title_text=stat, color=get_palette().brand, secondary_y=False)
     figure.update_yaxes(
-        title_text=factor.label, color=FACTOR_COLOR, showgrid=False, secondary_y=True
+        title_text=factor.label, color=get_palette().brand_2, showgrid=False, secondary_y=True
     )
     if factor.clock:
         ticks, text = _clock_ticks(points["factor"])
@@ -201,30 +196,25 @@ def line_figure(points: pd.DataFrame, factor: Factor, stat: str) -> go.Figure:
     return figure
 
 
-def show_graph(by_stat: dict[str, dict[date, float]], low: date, high: date) -> None:
+def show_graph(by_stat: dict[str, dict[date, float]], first: date, last: date) -> None:
     """The title above a panel: first how the two chosen metrics are linked (days compared, link,
-    trust, the plain-words sentence), then health-metric dropdown, performance-metric dropdown
-    and date range in one row, then the chart switch and the chart (the switch is drawn
-    before the early returns so it keeps its state).
+    trust, the plain-words sentence), then the health-metric and performance-metric dropdowns,
+    then the chart switch and the chart (the switch is drawn before the early returns so it keeps
+    its state). The dates are the page's one picker.
     """
-    st.subheader("Correlation graphs")
     with st.container(border=True, key="graph-panel"):
+        st.subheader("Correlation graphs")
         if not by_stat:
             st.info("No match has the numbers needed for a graph yet.")
             return
         summary = st.container()  # sits above the controls, filled once they have been read
-        factor_col, stat_col, range_col = st.columns(3)
+        factor_col, stat_col = st.columns(2)
         factor_label = factor_col.selectbox(
             "Health metric", [SCORE_LABEL, *(f.label for f in FACTORS)]
         )
         stat_label = str(stat_col.selectbox("Performance metric", list(by_stat)))
-        with range_col:
-            picked = pick_range("Dates", "graph-range", low, high)
         # drawn before any early return: a keyed widget that is skipped in a run loses its state
         mode = st.radio("Chart", [LINE_MODE, SCATTER_MODE], horizontal=True, key="chart-mode")
-        if picked is None:
-            return
-        first, last = picked
         stat = {day: v for day, v in by_stat[stat_label].items() if first <= day <= last}
         user_id = get_settings().user_id
         if factor_label == SCORE_LABEL:
@@ -322,7 +312,7 @@ def _score_text(m: MatchRecord) -> str:
 
 
 def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
-    """ADR of each match of the day, earliest on the left; green won, rose lost. Under each bar
+    """ADR of each match of the day, earliest on the left; green won, red lost. Under each bar
     the score and the map. None without any ADR.
     """
     played = [m for m in day_matches if m.adr is not None]
@@ -333,7 +323,7 @@ def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
             # a position per match, not the label: two matches can share score and map
             x=list(range(len(played))),
             y=[m.adr for m in played],
-            marker_color=[WIN_COLOR if m.won else FACTOR_COLOR for m in played],
+            marker_color=[WIN_COLOR if m.won else LOSS_COLOR for m in played],
             customdata=[
                 [
                     _score_text(m),
@@ -421,10 +411,9 @@ def _stat_format(label: str) -> str:
 db = get_database()
 user_id = get_settings().user_id
 
-st.title("Stats")
-
 matches = db.matches.list_all(user_id)
 if not matches:
+    st.title("Analysis")
     st.info("No matches yet. Press **Refresh FACEIT** in the sidebar.")
     st.stop()
 
@@ -433,7 +422,13 @@ match_days = [gaming_day(m.played_at) for m in matches]
 low = min(match_days)
 high = max([*match_days, *(gaming_day(s.taken_at) for s in snapshots[-1:])])
 
-show_cards(matches, snapshots, low, high)
+title_col, range_col = st.columns([3, 1], vertical_alignment="center")
+title_col.title("Analysis")
+with range_col:  # the one date picker: the cards and the graph both follow it
+    picked = pick_range("Dates", "stats-range", low, high)
+first, last = picked or (low, high)  # (the full range while only the first day is picked)
+
+show_cards(matches, snapshots, first, last)
 stats_by_day = daily_stats(matches, snapshots)
-show_graph(stats_by_day, low, high)
+show_graph(stats_by_day, first, last)
 show_day_detail(stats_by_day, matches)
