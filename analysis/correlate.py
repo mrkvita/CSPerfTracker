@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from core.models import DayRecord
+from core.models import DEFAULT_COFFEE, DEFAULT_MOOD, DayRecord
 
 MIN_POINTS_FOR_TREND = 3  # fewer days can't say anything about a trend
 TRUST_THRESHOLD = 0.95  # the usual statistics bar: a link counts as shown when p < 0.05
@@ -103,12 +103,6 @@ def _clock_hours(moment: datetime | None) -> float | None:
 
 def _wake_hours(moment: datetime | None) -> float | None:
     return None if moment is None else moment.hour + moment.minute / 60
-
-
-# What a day counts as when it was not logged (the Health table shows the same): no coffee, a normal
-# mood, no warm-up, no workouts. The lifestyle score uses them too.
-DEFAULT_COFFEE = False
-DEFAULT_MOOD = 3
 
 
 def _yes_no(value: bool | None) -> float:

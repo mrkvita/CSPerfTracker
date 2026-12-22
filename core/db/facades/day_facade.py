@@ -20,11 +20,12 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, date, datetime
+from typing import Any
 
 from core.db.facades.workout_facade import COUNTED_TYPES
 from core.db.repository import Repository, TableSpec
 from core.db.timestamps import date_bounds, from_db, require_aware, to_db
-from core.models import DayRecord, WorkoutRecord
+from core.models import MANUAL_DEFAULTS, DayRecord, WorkoutRecord
 
 # Fields the user can enter by hand. Only these are tracked in `manual_fields`.
 MANUAL_FIELDS: frozenset[str] = frozenset(
@@ -276,6 +277,25 @@ class DayFacade:
                 raise ValueError("wake_time must be after bedtime")
             labelled = _with_source(_with_sleep_hours(updated), manual, default="manual")
             self._repo.upsert_many(user_id, [StoredDay(labelled, manual)])
+
+    def fill_defaults(self, user_id: str, days: Iterable[date]) -> None:
+        """Store the defaults (`MANUAL_DEFAULTS`: coffee No, mood Normal, warm-up 0) for those days
+        where the field is empty, as manual values. Fields that already hold a value stay as they
+        are; a day without a row gets one. Called for the days a sync brings in.
+        """
+        with self._repo.transaction():
+            for day in days:
+                stored = self._repo.get(user_id, day.isoformat())
+                base = DayRecord(day=day) if stored is None else stored.record
+                previous = frozenset() if stored is None else stored.manual_fields
+                missing: dict[str, Any] = {
+                    n: v for n, v in MANUAL_DEFAULTS.items() if getattr(base, n) is None
+                }
+                if not missing:
+                    continue
+                manual = previous | missing.keys()
+                labelled = _with_source(replace(base, **missing), manual, default=base.source)
+                self._repo.upsert_many(user_id, [StoredDay(labelled, manual)])
 
     def merge_synced(self, user_id: str, records: Iterable[DayRecord]) -> None:
         """Merge days fetched from a source (Suunto): its values win over manual ones.

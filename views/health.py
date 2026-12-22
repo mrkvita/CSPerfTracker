@@ -30,7 +30,7 @@ from core.choice import single_choice
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
-from core.models import DayRecord
+from core.models import DEFAULT_COFFEE, DEFAULT_MOOD, DEFAULT_WARMUP_MIN, DayRecord
 from core.pager import clamp_page, reset_page_callback, show_pager, size_picker
 from core.runtime import get_database, get_settings
 from core.theme import card_key, cell_style, dim_style, get_palette, level_color, with_alpha
@@ -54,7 +54,6 @@ MOOD_OPTIONS = {
     4: "🙂 Good",
     5: "😄 Very good",
 }
-DEFAULT_MOOD = 3  # shown (and scored) for a day with no mood: Normal
 REQUIRED_HELP = "Required for the day score."
 _MOOD_BY_LABEL = {label: value for value, label in MOOD_OPTIONS.items()}
 
@@ -96,9 +95,9 @@ def _with_defaults(row: DayRow) -> DayRow:
     Normal, warm-up and workouts 0), the same values the day score uses."""
     return replace(
         row,
-        coffee=False if row.coffee is None else row.coffee,
+        coffee=DEFAULT_COFFEE if row.coffee is None else row.coffee,
         mood=DEFAULT_MOOD if row.mood is None else row.mood,
-        warmup_min=row.warmup_min or 0,
+        warmup_min=DEFAULT_WARMUP_MIN if row.warmup_min is None else row.warmup_min,
         endurance_min=row.endurance_min or 0,
         strength_min=row.strength_min or 0,
     )
@@ -199,7 +198,7 @@ def _show_summary(
     logged = sum(1 for r in rows if not _is_empty(r))
     sleeps = [h for h in stored_sleep.values() if h is not None]
     moods = [r.mood for r in rows if r.mood in MOOD_OPTIONS]  # (stray values stay out of the mean)
-    coffee = [r.coffee for r in rows if r.coffee is not None]
+    coffee_days = sum(1 for r in rows if r.coffee and not _is_empty(r))  # not logged = No
     workout_min = sum((r.endurance_min or 0) + (r.strength_min or 0) for r in rows)
     avg_sleep = sum(sleeps) / len(sleeps) if sleeps else None
     avg_score = sum(day_scores.values()) / len(day_scores) if day_scores else None
@@ -220,7 +219,7 @@ def _show_summary(
             "Avg mood",
             "–" if avg_mood is None else MOOD_OPTIONS[avg_mood],
         ),
-        ("coffee", "Coffee days", f"{sum(coffee)} / {len(coffee)}" if coffee else "–"),
+        ("coffee", "Coffee days", f"{coffee_days} / {logged}" if logged else "–"),
         (
             card_key("workout", level("workout_min_per_day", workout_per_day)),
             "Workout time",

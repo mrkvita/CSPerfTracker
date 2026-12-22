@@ -58,6 +58,28 @@ score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that co
 - Weights are constants in one place and can be changed. Suunto extras (HRV, deep/REM, steps, ...) are
   not part of the score.
 
+## Defaults in the daily log
+
+Coffee, mood and warm-up are things only you can tell (a watch can't), so an empty cell shows a
+default instead of nothing: **coffee No, mood Normal, warm-up 0 minutes**. Workouts default to 0
+(a rest day). The same defaults are used by the day score, the graphs and the summary cards, so an
+unlogged day counts as "no coffee, normal mood, no warm-up, no workout".
+
+When the defaults are written to the database:
+
+- **Saving a row** stores coffee, mood and warm-up for it too: the value you entered, or the default
+  where the cell was empty. A field you cleared in the same save stays cleared (and goes back to
+  Suunto, which has nothing for it, so it reads as the default again).
+- **A Suunto sync** stores the defaults for every day it brings in (days with sleep, steps or
+  workouts), unless you already entered a value: yours is never overwritten. **Sync everything**
+  therefore stores them for your whole Suunto history at once.
+- **A row nothing happens to** is not written. A day you never touched and that has no watch data
+  stays empty, and "Hide empty days" hides it (a day holding only defaults counts as empty).
+- Stored defaults count as values you entered, so a synced day shows up as *merged* (Suunto's
+  values plus yours). Workouts are not stored as 0: no workout simply means a rest day.
+- **Coffee days** on the Health page counts over the logged days: a logged day with no coffee value
+  counts as No.
+
 ## Setup
 
 Requires Python 3.11+.
@@ -105,7 +127,7 @@ it happened, and a sleep can still grow), plus any day since your first Suunto d
 fall asleep or wake-up, so a day you cleared is refilled. **Sync everything** re-reads the whole
 history; it ignores the once-a-day limit, so use it sparingly. **Suunto's values win**: a sync replaces what you typed for the fields Suunto
 has a value for (fall asleep, wake-up and the sleep extras), so type those by hand only for days
-without watch data. Coffee, mood and warm-up are never touched. The session key is cached in `data/` (gitignored).
+without watch data. Coffee, mood and warm-up are never overwritten (a sync only stores their defaults where they are empty, see "Defaults in the daily log"). The session key is cached in `data/` (gitignored).
 Workouts come with the sync too: running, cycling, hiking, walking, swimming and similar count as
 endurance, gym and the generic Indoor mode as strength (the list is in `sources/suunto/activities.py`). Every other
 activity is saved too but not counted, and the sync tells you which; to count one, add it to the list

@@ -5,6 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 
+# What a day counts as when coffee, mood or warm-up was not logged (the Health table shows them,
+# the day score and the graphs use them). A save or a sync of a day also stores them (see
+# `DayFacade.fill_defaults` and `core.daily_log.save_rows`).
+DEFAULT_COFFEE = False
+DEFAULT_MOOD = 3  # Normal
+DEFAULT_WARMUP_MIN = 0
+MANUAL_DEFAULTS: dict[str, bool | int] = {
+    "coffee": DEFAULT_COFFEE,
+    "mood": DEFAULT_MOOD,
+    "warmup_min": DEFAULT_WARMUP_MIN,
+}
+
 
 @dataclass
 class MatchRecord:

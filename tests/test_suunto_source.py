@@ -210,4 +210,4 @@ def test_a_sync_stores_sleep_steps_and_workouts_and_suunto_wins_over_manual(
         stored = db.days.get("local", day)
     assert (result.days, result.workouts) == (2, 1)
     assert stored is not None
-    assert (stored.steps, stored.endurance_min, stored.source) == (1234, 45, "suunto")
+    assert (stored.steps, stored.endurance_min, stored.source) == (1234, 45, "merged")

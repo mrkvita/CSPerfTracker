@@ -79,6 +79,8 @@ def sync_days(
         db.days.merge_synced(user_id, days)
         for day in sorted({w.day for w in workouts}):
             db.workouts.merge_synced(user_id, day, [w for w in workouts if w.day == day])
+        # coffee, mood and warm-up can't come from the source: its days get their defaults stored
+        db.days.fill_defaults(user_id, sorted({d.day for d in days} | {w.day for w in workouts}))
         db.sync_state.set_last_sync(user_id, source_name, now)
     return DaySyncResult(skipped_until=None, days=len(days), workouts=len(workouts))
 

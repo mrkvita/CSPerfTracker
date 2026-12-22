@@ -101,7 +101,7 @@ class WorkoutRecord:          # one row per workout (a day can have several)
 Merge rule (decided on PR #8, reverses the first plan): per field, a value from Suunto wins over a
 manual one, and manual values stay wherever Suunto has none. A sync that brings a value for a field
 entered by hand replaces it and the field is no longer manual. Coffee, mood and warm-up are
-manual-only (Suunto has nothing for them), so a sync never touches them. Workouts follow the same rule
+manual-only (Suunto has nothing for them), so a sync never overwrites them; it only stores their defaults where they are empty. Workouts follow the same rule
 per type (decided in F9): a sync with endurance workouts for a day replaces that day's manual endurance
 workouts (the same for strength); a type Suunto has none of keeps its manual workouts.
 Storage enforces this: `days.manual_fields` records which fields were entered by hand;
@@ -364,7 +364,11 @@ tests/
     typing 0 there changes nothing and a later sync fills it; changing a value to 0 keeps the manual 0.)
   - Coffee (Yes / No) and mood (Very bad .. Very good = 1..5) are dropdowns. What is not logged shows
     as its default (decided in F12): coffee No, mood Normal, warm-up and workouts 0; the day score uses
-    the same defaults, and an untouched default is not saved (Save compares with the defaults shown).
+    the same defaults. A default is stored together with its row (decided after F12): Save also stores coffee,
+    mood and warm-up as manual values (their defaults where empty) for every row it writes, and a Suunto sync
+    does the same for every day it brings in (`DayFacade.fill_defaults`, `core/models.py` `MANUAL_DEFAULTS`);
+    a row nothing happens to stays unsaved. A day with those stored reads as `merged`. Save still compares with the
+    defaults shown, so an untouched row is not written.
     Clearing a cell that holds a value still hands it back to the sync. The required columns (Fall
     asleep, Wake up, Coffee, Mood, Warm-up) are marked with `*` in the header; the read-only Day column
     is dimmed. Do not set `required=True` on a SelectboxColumn: in Streamlit 1.68 it stops the mouse

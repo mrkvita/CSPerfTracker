@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
+from typing import Any
 
 from core.db import Database
-from core.models import DayRecord
+from core.models import MANUAL_DEFAULTS, DayRecord
 from sources.manual import (
     SLEEP_FIELDS,
     WORKOUT_FIELDS,
@@ -41,7 +43,9 @@ def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Seque
     """Save the rows of `after` that differ from `before` (same days); returns how many.
 
     Only the fields the user actually changed are written, so a value filled by a sync stays
-    unprotected until it is edited. Everything is validated first: if any row is invalid nothing
+    unprotected until it is edited; coffee, mood and warm-up (manual-only) are the exception: a row
+    that is saved also stores them, as their defaults where they are empty. Everything is validated
+    first: if any row is invalid nothing
     is saved and `ManualInputError` lists all problems.
     """
     old = {row.day: row for row in before}
@@ -52,7 +56,16 @@ def save_rows(db: Database, user_id: str, before: Sequence[DayRow], after: Seque
         raise ManualInputError(errors)
     with db.transaction():  # all rows or none
         for row, changed in changes:
-            names = {n for n in changed if n not in WORKOUT_FIELDS}
+            # (a field the user cleared is in `changed` and stays cleared)
+            fills: dict[str, Any] = {
+                n: d
+                for n, d in MANUAL_DEFAULTS.items()
+                if n not in changed and getattr(row, n) is None
+            }
+            row = replace(row, **fills)
+            names = {n for n in changed if n not in WORKOUT_FIELDS} | {
+                n for n in MANUAL_DEFAULTS if n not in changed
+            }
             if names & set(SLEEP_FIELDS):
                 names |= set(SLEEP_FIELDS)  # the times are one unit: a night's sleep
             if names:

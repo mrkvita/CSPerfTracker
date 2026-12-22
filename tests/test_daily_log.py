@@ -69,12 +69,19 @@ def test_only_changed_fields_become_manual(db: Database) -> None:
     )
     before = load_rows(db, USER, DAY, DAY)[0]
     assert _save(db, DayRow(DAY, before.bedtime, before.wake_time, coffee=False)) == 1
-    assert db.days.manual_fields(USER, DAY) == {"coffee"}  # the synced times stay unprotected
+    # the synced times stay unprotected; saving a row also stores the defaults of the empty fields
+    assert db.days.manual_fields(USER, DAY) == {"coffee", "mood", "warmup_min"}
 
 
 def test_editing_a_time_saves_both_as_one_night(db: Database) -> None:
     assert _save(db, DayRow(DAY, time(23, 0), time(7, 0))) == 1
-    assert db.days.manual_fields(USER, DAY) == {"bedtime", "wake_time"}
+    assert db.days.manual_fields(USER, DAY) == {
+        "bedtime",
+        "wake_time",
+        "coffee",
+        "mood",
+        "warmup_min",
+    }
     assert _save(db, DayRow(DAY, time(23, 0), time(6, 0))) == 1
     stored = db.days.get(USER, DAY)
     assert stored is not None
@@ -128,20 +135,54 @@ def test_a_zero_typed_over_a_synced_workout_is_replaced_by_the_next_sync_that_ha
 ) -> None:
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
     assert _save(db, DayRow(DAY, endurance_min=0, strength_min=0)) == 1
-    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=0)]
+    assert load_rows(db, USER, DAY, DAY) == [
+        DayRow(DAY, coffee=False, mood=3, warmup_min=0, endurance_min=0, strength_min=0)
+    ]
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 60, "suunto")])
     # Suunto wins for endurance; the strength 0 stays: Suunto had no strength workout
-    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=60, strength_min=0)]
+    assert load_rows(db, USER, DAY, DAY) == [
+        DayRow(DAY, coffee=False, mood=3, warmup_min=0, endurance_min=60, strength_min=0)
+    ]
 
 
 def test_a_zero_survives_a_sync_that_has_no_workout_of_that_type(db: Database) -> None:
     _save(db, DayRow(DAY, endurance_min=0, strength_min=0))
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "strength", 30, "suunto")])
-    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=0, strength_min=30)]
+    assert load_rows(db, USER, DAY, DAY) == [
+        DayRow(DAY, coffee=False, mood=3, warmup_min=0, endurance_min=0, strength_min=30)
+    ]
 
 
 def test_a_very_long_synced_workout_does_not_block_saving_the_other_total(db: Database) -> None:
     db.workouts.merge_synced(USER, DAY, [WorkoutRecord(DAY, "endurance", 800, "suunto")])
     before = load_rows(db, USER, DAY, DAY)
     assert save_rows(db, USER, before, [DayRow(DAY, endurance_min=800, strength_min=30)]) == 1
-    assert load_rows(db, USER, DAY, DAY) == [DayRow(DAY, endurance_min=800, strength_min=30)]
+    assert load_rows(db, USER, DAY, DAY) == [
+        DayRow(DAY, coffee=False, mood=3, warmup_min=0, endurance_min=800, strength_min=30)
+    ]
+
+
+def test_saving_a_row_stores_the_defaults_of_its_empty_fields(db: Database) -> None:
+    _save(db, DayRow(DAY, time(23, 0), time(7, 0)))
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.coffee, stored.mood, stored.warmup_min) == (False, 3, 0)
+
+
+def test_a_filled_field_keeps_its_value_when_the_row_is_saved(db: Database) -> None:
+    _save(db, DayRow(DAY, coffee=True, mood=5, warmup_min=20))
+    before = load_rows(db, USER, DAY, DAY)[0]
+    assert _save(db, DayRow(DAY, time(23, 0), time(7, 0), True, 5, 20)) == 1
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert (stored.coffee, stored.mood, stored.warmup_min) == (True, 5, 20)
+    assert before.coffee is True
+
+
+def test_a_field_cleared_in_the_same_save_stays_cleared(db: Database) -> None:
+    _save(db, DayRow(DAY, coffee=True, mood=5, warmup_min=20))
+    before = load_rows(db, USER, DAY, DAY)
+    assert save_rows(db, USER, before, [DayRow(DAY, coffee=True, mood=None, warmup_min=20)]) == 1
+    stored = db.days.get(USER, DAY)
+    assert stored is not None
+    assert stored.mood is None

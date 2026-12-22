@@ -223,7 +223,11 @@ def test_first_day_sync_reads_everything_and_stores_it(db: Database) -> None:
     assert source.since == [None]
     stored = db.days.get(USER, SLEEP_DAY)
     assert stored is not None
-    assert (stored.sleep_quality, stored.sleep_hours, stored.source) == (0.6, 8.0, "suunto")
+    assert (stored.sleep_quality, stored.sleep_hours, stored.source) == (
+        0.6,
+        8.0,
+        "merged",
+    )  # + defaults
     assert db.sync_state.get_last_sync(USER, "suunto") == NOW
 
 
@@ -258,9 +262,10 @@ def test_synced_times_replace_manual_ones(db: Database) -> None:
     assert (stored.wake_time, stored.sleep_quality, stored.source) == (
         night().wake_time,
         0.6,
-        "suunto",
+        "merged",  # Suunto's values plus the stored defaults of coffee, mood and warm-up
     )
-    assert db.days.manual_fields(USER, SLEEP_DAY) == frozenset()
+    # the manual wake time is no longer manual; only the stored defaults are
+    assert db.days.manual_fields(USER, SLEEP_DAY) == {"coffee", "mood", "warmup_min"}
 
 
 def test_failed_fetch_changes_nothing_and_can_be_repeated(db: Database) -> None:
@@ -347,3 +352,23 @@ def test_sync_everything_reads_all_history_and_ignores_the_daily_limit(db: Datab
     assert source.since == [None]
     stored = db.days.get(USER, SLEEP_DAY)
     assert stored is not None and stored.sleep_quality == 0.8
+
+
+def test_a_sync_stores_the_defaults_of_the_days_it_brings(db: Database) -> None:
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None
+    assert (stored.coffee, stored.mood, stored.warmup_min) == (False, 3, 0)
+    assert db.days.manual_fields(USER, SLEEP_DAY) == {"coffee", "mood", "warmup_min"}
+
+
+def test_a_sync_keeps_coffee_mood_and_warm_up_entered_by_hand(db: Database) -> None:
+    db.days.save_manual(
+        USER,
+        DayRecord(day=SLEEP_DAY, coffee=True, mood=5, warmup_min=15),
+        {"coffee", "mood", "warmup_min"},
+    )
+    sync_days(db, FakeDaySource([night()]), "suunto", USER, NOW)
+    stored = db.days.get(USER, SLEEP_DAY)
+    assert stored is not None
+    assert (stored.coffee, stored.mood, stored.warmup_min) == (True, 5, 15)
