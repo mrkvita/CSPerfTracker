@@ -29,7 +29,7 @@ from core.daily_log import build_rows, save_rows
 from core.markdown import literal
 from core.models import DayRecord
 from core.runtime import get_database, get_settings
-from core.theme import card_key
+from core.theme import card_key, cell_style
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
 SLEEP_HELP = (
@@ -59,23 +59,11 @@ def _none_if_missing(value: Any) -> Any:  # noqa: ANN401 (a cell of any type, as
     return None if pd.isna(value) else value
 
 
-# text color, fill: the theme's green (good), amber (ok) and rose (bad)
-_SLEEP_COLORS = {
-    "good": ("#3ecf8e", "rgba(62, 207, 142, 0.14)"),
-    "ok": ("#e8b04b", "rgba(232, 176, 75, 0.14)"),
-    "bad": ("#f06a85", "rgba(240, 106, 133, 0.14)"),
-}
-
-
 def _level_style(metric: str, value: object) -> str:
     """Cell style for a number: green, amber or rose by its level (see `analysis.levels`)."""
     if not isinstance(value, float) or pd.isna(value):
         return ""
-    cell_level = level(metric, value)
-    if cell_level is None:
-        return ""
-    color, fill = _SLEEP_COLORS[cell_level]
-    return f"color: {color}; background-color: {fill}; font-weight: 600"
+    return cell_style(level(metric, value))
 
 
 def _sleep_style(hours: object) -> str:

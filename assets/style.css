@@ -104,6 +104,24 @@ h2, h3,
   font-size: 1.35rem;
 }
 
+/* Matches page: a card per match, edge colored by the result; a card per map */
+[class*="st-key-match-"] {
+  border: 1px solid #262b36 !important;
+  border-left: 3px solid #8b93a7 !important;
+  border-radius: 10px;
+  background: #151821;
+  padding: 0.15rem 0.4rem;
+  transition: background 0.2s ease;
+}
+[class*="st-key-match-"]:hover {
+  background: #181c26;
+}
+[class*="st-key-match-win-"]  { border-left-color: #3ecf8e !important; }
+[class*="st-key-match-loss-"] { border-left-color: #f06a85 !important; }
+[class*="st-key-card-map-"] {
+  height: auto;
+}
+
 /* panels: the daily-log card, the Stats page's stat cards and correlation graphs */
 .st-key-daily-log,
 .st-key-stats-panel,

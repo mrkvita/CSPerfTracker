@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from analysis.levels import Level, level
 from core.models import MatchRecord
 
 
@@ -43,3 +44,38 @@ def summarize(matches: list[MatchRecord]) -> MatchSummary | None:
         adr=sum((m.adr or 0) * m.rounds for m in with_adr) / adr_rounds if adr_rounds else None,
         hs_pct=sum((m.hs_pct or 0) * m.kills for m in with_hs) / hs_kills if hs_kills else None,
     )
+
+
+@dataclass(frozen=True)
+class SummaryCard:
+    """One stat card: `name` picks its color class, `level` recolors it by the value."""
+
+    name: str
+    label: str
+    value: str
+    level: Level | None
+
+
+def number(value: float | None, spec: str) -> str:
+    """`value` in the format `spec`, "-" when there is none."""
+    return "-" if value is None else format(value, spec)
+
+
+def summary_cards(summary: MatchSummary, elo: int | None) -> list[SummaryCard]:
+    """The stat cards shared by the Stats and Matches pages."""
+    kda = f"{summary.avg_kills:.0f} / {summary.avg_deaths:.0f} / {summary.avg_assists:.0f}"
+    return [
+        SummaryCard("matches", "Matches", str(summary.matches), None),
+        SummaryCard(
+            "winrate",
+            "Win rate",
+            f"{summary.win_rate:.0f}%",
+            level("win_rate_pct", summary.win_rate),
+        ),
+        SummaryCard("kd", "K/D", number(summary.kd, ".2f"), level("kd", summary.kd)),
+        SummaryCard("kda", "K / D / A per match", kda, None),
+        SummaryCard("kr", "K/R", number(summary.kr, ".2f"), level("kr", summary.kr)),
+        SummaryCard("adr", "ADR", number(summary.adr, ".1f"), level("adr", summary.adr)),
+        SummaryCard("hs", "HS %", number(summary.hs_pct, ".0f"), level("hs_pct", summary.hs_pct)),
+        SummaryCard("elo", "Elo", "-" if elo is None else str(elo), None),
+    ]

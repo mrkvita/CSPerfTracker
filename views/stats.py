@@ -34,7 +34,7 @@ from analysis.daily_stats import ELO_CHANGE, daily_stats
 from analysis.day_detail import day_from_points, health_cards, matches_on
 from analysis.levels import Level, level
 from analysis.lifestyle import SCORE_LABEL, lifestyle_scores
-from analysis.summary import summarize
+from analysis.summary import summarize, summary_cards
 from core.config import LOCAL_TIMEZONE
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
@@ -87,10 +87,6 @@ def pick_range(label: str, key: str, low: date, high: date) -> tuple[date, date]
     return picked[0], picked[1]
 
 
-def _number(value: float | None, spec: str) -> str:
-    return "-" if value is None else format(value, spec)
-
-
 # Column widths of the card row: the K / D / A card holds three numbers, so it is wider.
 CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]
 
@@ -117,27 +113,10 @@ def _card_row(
         return
     # Elo as of the end of the range (the last reading taken by then)
     elo = next((s for s in reversed(snapshots) if gaming_day(s.taken_at) <= last), None)
-    cards = [  # (key: its CSS class, see `card_key`; label; value)
-        (card_key("matches", None), "Matches", str(summary.matches)),
-        (
-            card_key("winrate", level("win_rate_pct", summary.win_rate)),
-            "Win rate",
-            f"{summary.win_rate:.0f}%",
-        ),
-        (card_key("kd", level("kd", summary.kd)), "K/D", _number(summary.kd, ".2f")),
-        (
-            card_key("kda", None),
-            "K / D / A per match",
-            f"{summary.avg_kills:.0f} / {summary.avg_deaths:.0f} / {summary.avg_assists:.0f}",
-        ),
-        (card_key("kr", level("kr", summary.kr)), "K/R", _number(summary.kr, ".2f")),
-        (card_key("adr", level("adr", summary.adr)), "ADR", _number(summary.adr, ".1f")),
-        (card_key("hs", level("hs_pct", summary.hs_pct)), "HS %", _number(summary.hs_pct, ".0f")),
-        (card_key("elo", None), "Elo", str(elo.elo) if elo else "-"),
-    ]
-    for column, (key, label, value) in zip(st.columns(CARD_WIDTHS), cards, strict=True):
-        with column, st.container(border=True, key=key):
-            st.metric(label, value, border=False)
+    cards = summary_cards(summary, elo.elo if elo else None)
+    for column, card in zip(st.columns(CARD_WIDTHS), cards, strict=True):
+        with column, st.container(border=True, key=card_key(card.name, card.level)):
+            st.metric(card.label, card.value, border=False)
 
 
 def _clock_text(hours: float) -> str:

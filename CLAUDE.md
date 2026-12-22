@@ -280,7 +280,7 @@ app.py                   # entry point / router ONLY: st.navigation + shared set
 views/                   # one file per page (not "pages/": that name triggers Streamlit's auto-discovery)
   stats.py               # main page: FACEIT-style stat cards + correlation graphs + day detail
   health.py              # editable table of daily health data (the input page)
-  matches.py             # plain tables of FACEIT stats and FACEIT matches
+  matches.py             # stat cards + the match history in three layouts (Feed / Table / Maps)
 core/models.py           # MatchRecord, DayRecord, WorkoutRecord
 core/config.py           # all env / .env access, Settings dataclass
 core/db/                 # storage: generic Repository[T] + TableSpec (repository.py), one facade per
@@ -290,7 +290,7 @@ core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (
                          # sync_days (DaySource -> DB via merge_synced, at most once a day)
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
-core/theme.py            # injects assets/style.css (static file; called from app.py)
+core/theme.py            # injects assets/style.css (static file; called from app.py); card_key, cell_style
 sources/base.py          # MatchSource / DaySource protocols
 sources/faceit/          # adapter package: client.py (HTTP only), mapper.py (payload -> records),
                          # source.py (FaceitSource, implements MatchSource + EloSource)
@@ -305,7 +305,9 @@ analysis/correlate.py    # gaming_day, Factor list (FACTORS), factor_vs_stat, Pe
 analysis/daily_stats.py  # per-day stats for the stat dropdown (MATCH_STATS, Elo change)
 analysis/lifestyle.py     # lifestyle score: scaling rules, WEIGHTS, lifestyle_scores() (F7)
 analysis/day_detail.py   # day detail helpers: matches_on (gaming day), health_cards, day_from_points (chart click)
-analysis/summary.py      # overall numbers: Stats page cards, Matches page table
+analysis/summary.py      # overall numbers + the stat cards shared by the Stats and Matches pages
+analysis/levels.py       # good / ok / bad thresholds per metric: one table that colors cards and cells
+analysis/maps.py         # map icons and names for the Matches page
 analysis/format.py       # text formats shared by pages (duration_text: "45 min", "1.5 h")
 assets/style.css         # minimal look on top of the theme: flat panels, muted accent colors on cards, fading messages (F12)
 data/                    # SQLite file + local caches (gitignored)
@@ -353,8 +355,15 @@ tests/
   - Do not try to recalculate Sleep (h) live while typing: the browser table keeps its first data, so it
     would have to be rebuilt on every change, which breaks editing other columns (tried, dropped).
   - "Saved" / "Nothing changed" fade out by themselves (`flash-*` keys + CSS); errors stay.
-- **Matches**: just tables, FACEIT stats and the FACEIT match list. The sidebar "Refresh FACEIT"
+- **Matches**: the stat cards (same as the Stats page), then the match history in three layouts picked
+  with a switch (F12, to try out; the one I like stays): Feed (one card per match, edge green for a win /
+  rose for a loss, map icon, score, K/D/A, colored K/D, ADR, HS%, "Show more"), Table (colored Result,
+  K/D, ADR, HS%) and Maps (one card per map, colored by win rate). The sidebar "Refresh FACEIT"
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
+- **Colors mean something** (F12): a number with a good / bad side is green (good), amber (ok) or rose
+  (bad) by `analysis/levels.py` (the one table of thresholds): sleep, sleep quality, day score, workout
+  time (per day), win rate, K/D, K/R, ADR, HS%, mood, in cards, day detail and table cells. Numbers
+  without one (matches, Elo, coffee days, days logged) keep a neutral accent.
 - No settings page for now.
 
 `.env`: `FACEIT_API_KEY`, `FACEIT_NICKNAME`, `LEETIFY_API_KEY`, `STEAM64_ID`, `SUUNTO_ENABLED` (false by default; the sidebar

@@ -9,6 +9,22 @@ from core.config import PROJECT_ROOT
 STYLE_PATH = PROJECT_ROOT / "assets" / "style.css"
 
 
+# text color, cell fill: green (good), amber (ok), rose (bad); the same colors as assets/style.css
+LEVEL_COLORS = {
+    "good": ("#3ecf8e", "rgba(62, 207, 142, 0.14)"),
+    "ok": ("#e8b04b", "rgba(232, 176, 75, 0.14)"),
+    "bad": ("#f06a85", "rgba(240, 106, 133, 0.14)"),
+}
+
+
+def cell_style(level: str | None) -> str:
+    """CSS for a table cell (pandas Styler) colored by its level; "" when it has none."""
+    if level is None:
+        return ""
+    color, fill = LEVEL_COLORS[level]
+    return f"color: {color}; background-color: {fill}; font-weight: 600"
+
+
 def card_key(name: str, level: str | None) -> str:
     """Key of a metric card (`st.container(key=...)`): the CSS class `st-key-card-<name>` gives its
     base color, and `-lvl-good|ok|bad` (assets/style.css) recolors it by the value's level."""
