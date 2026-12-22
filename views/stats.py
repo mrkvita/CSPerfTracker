@@ -59,6 +59,7 @@ STAT_LEVELS = {
 }
 STAT_FORMATS = {"K/D": ".2f", "K/R": ".2f", "HS %": ".0f", "Win rate %": ".0f", ELO_CHANGE: "+.0f"}
 CARDS_PER_ROW = 4
+CARDS_IN_ROW = 8  # the stat cards, all the same width
 # dragmode=False: dragging does nothing (no zoom, pan or box select), so a click is the only
 # thing the chart reacts to; box-selecting several days would also leave "which day?" open.
 MARKER_SIZE = 12  # big enough to click a day (plotly's default of 6 is hard to hit)
@@ -86,10 +87,6 @@ def pick_range(label: str, key: str, low: date, high: date) -> tuple[date, date]
     return picked[0], picked[1]
 
 
-# Column widths of the card row: the K / D / A card holds three numbers, so it is wider.
-CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]
-
-
 def show_cards(
     matches: list[MatchRecord], snapshots: list[EloSnapshot], first: date, last: date
 ) -> None:
@@ -109,7 +106,7 @@ def _card_row(
     # Elo as of the end of the range (the last reading taken by then)
     elo = next((s for s in reversed(snapshots) if gaming_day(s.taken_at) <= last), None)
     cards = summary_cards(summary, elo.elo if elo else None)
-    for column, card in zip(st.columns(CARD_WIDTHS), cards, strict=True):
+    for column, card in zip(st.columns(CARDS_IN_ROW), cards, strict=True):
         with column, st.container(border=True, key=card_key(card.name, card.level)):
             st.metric(card.label, card.value, border=False)
 

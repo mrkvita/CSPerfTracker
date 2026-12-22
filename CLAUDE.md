@@ -341,7 +341,9 @@ tests/
   to it on a click and it stays open until another day is clicked.
 - **Health**: two tabs (F12), "Daily log" and "Body stats". Body stats: a period switch (7 / 30 / 90 days / All)
   and a card per Suunto number (sleep, sleep quality, deep sleep, REM, sleep heart rate, HRV, steps): the
-  average, its change against the period before and a small line of the daily values (`analysis/body_stats.py`).
+  average, its change against the period before and a small area chart of the daily values (colored by the card's
+  level, a dotted line at the average, hover shows the day and the value with two decimals), a colored icon before the
+  label (red heart for heart rate) (`analysis/body_stats.py`). The period switch can't be un-picked (`core/choice.py`).
   Daily log: summary cards over the days on the page shown (so they follow "Days per page", the page and "Hide
   empty days") in two rows of three (days logged, avg sleep, avg mood,
   coffee days, workout time as minutes under an hour and hours with a decimal after, avg day score; sleep and mood are colored by their value), then a "Daily log" card: "Days per page" dropdown
@@ -375,7 +377,7 @@ tests/
   - "Saved" / "Nothing changed" fade out by themselves (`flash-*` keys + CSS); errors stay.
 - **Matches**: the stat cards (same as the Stats page), then the match history in three layouts picked
   with a switch (F12, to try out; the one I like stays): Feed (one card per match, edge green for a win /
-  rose for a loss, map icon, score, K/D/A, colored K/D, ADR, HS%, "Show more"), Table (colored Result,
+  rose for a loss, map icon, score, K/D/A, colored K/D, ADR, HS%, "Show more"), Table (page size picker "Matches per page" on the right, pager and "Showing 1-25 of N matches" under it; colored Result,
   K/D, ADR, HS%) and Maps (one card per map, colored by win rate). The sidebar "Refresh FACEIT"
   button (in `app.py`) fetches new matches and an Elo snapshot (`elo_snapshots` table).
 - **Colors mean something** (F12): a number with a good / bad side is green (good), amber (ok) or rose

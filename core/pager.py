@@ -7,7 +7,7 @@ Call `clamp_page` before reading it, `show_pager` where the controls go, and use
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import streamlit as st
 
@@ -84,3 +84,21 @@ def show_pager(prefix: str, page: int, pages: int) -> None:
                 width="content",
                 help=help_text,
             )
+
+
+def size_picker(label: str, options: Sequence[int], key: str, prefix: str, index: int = 0) -> int:
+    """A "<label> [ 25 v ]" pair for a page size; call it inside a horizontal container (the
+    caller decides where it sits). Changing it returns to the first page of `prefix`."""
+    with st.container(key=f"size-label-{prefix}", width="content"):
+        st.markdown(label)
+    return int(
+        st.selectbox(
+            label,
+            options,
+            index=index,
+            key=key,
+            label_visibility="collapsed",
+            on_change=reset_page_callback(prefix),
+            width=96,
+        )
+    )

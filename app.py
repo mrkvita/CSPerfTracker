@@ -95,11 +95,20 @@ def sync_suunto(full: bool = False) -> None:
 if THEME_KEY not in st.session_state:  # a refresh keeps the theme through the address (?theme=)
     wanted = st.query_params.get("theme", DEFAULT_THEME)
     st.session_state[THEME_KEY] = wanted if wanted in THEMES else DEFAULT_THEME
-if apply_streamlit_theme(get_palette()):  # a new session on another theme: once more, now themed
-    st.rerun()
 st.set_page_config(
     page_title="CS2 performance tracker", page_icon=str(favicon_path()), layout="wide"
 )
+pages = [
+    st.Page("views/home.py", title="Home", icon=":material/home:", default=True),
+    st.Page("views/stats.py", title="Analysis", icon=":material/query_stats:"),
+    st.Page("views/health.py", title="Health", icon=":material/monitor_heart:"),
+    st.Page("views/matches.py", title="Matches", icon=":material/sports_esports:"),
+]
+page = st.navigation(pages)
+# A new session on another theme: once more, now themed. After st.navigation, or the rerun would
+# forget which page was open and land on Home.
+if apply_streamlit_theme(get_palette()):
+    st.rerun()
 st.logo(str(favicon_path()), size="large")
 get_database()  # shared setup: DB is ready before any page runs
 # which synced activities count is decided in code: stored workouts are re-sorted on every run
@@ -140,10 +149,4 @@ with st.sidebar:
         on_change=_remember_theme,
     )
 
-pages = [
-    st.Page("views/home.py", title="Home", icon=":material/home:", default=True),
-    st.Page("views/stats.py", title="Analysis", icon=":material/query_stats:"),
-    st.Page("views/health.py", title="Health", icon=":material/monitor_heart:"),
-    st.Page("views/matches.py", title="Matches", icon=":material/sports_esports:"),
-]
-st.navigation(pages).run()
+page.run()

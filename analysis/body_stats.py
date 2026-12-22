@@ -21,6 +21,7 @@ class BodyMetric:
     value: Callable[[DayRecord], float | None]
     spec: str  # format of the numbers ("0.1f")
     unit: str  # shown after the number, with its space (" h")
+    icon: str  # Streamlit icon shown before the label (":violet[:material/bedtime:]")
     level_metric: str | None = None  # name in `analysis.levels`, None = no good or bad
     lower_is_better: bool = False  # for the color of the change
 
@@ -30,13 +31,56 @@ def _percent(d: DayRecord) -> float | None:
 
 
 BODY_METRICS: tuple[BodyMetric, ...] = (
-    BodyMetric("sleep", "Sleep", lambda d: d.sleep_hours, ".1f", " h", "sleep_h"),
-    BodyMetric("quality", "Sleep quality", _percent, ".0f", "%", "sleep_quality_pct"),
-    BodyMetric("deep", "Deep sleep", lambda d: d.deep_sleep_min, ".0f", " min"),
-    BodyMetric("rem", "REM sleep", lambda d: d.rem_sleep_min, ".0f", " min"),
-    BodyMetric("hr", "Sleep heart rate", lambda d: d.sleep_hr_avg, ".0f", " bpm", None, True),
-    BodyMetric("hrv", "HRV in sleep", lambda d: d.hrv_avg, ".0f", " ms"),
-    BodyMetric("steps", "Steps", lambda d: d.steps, ",.0f", ""),
+    BodyMetric(
+        "sleep",
+        "Sleep",
+        lambda d: d.sleep_hours,
+        ".1f",
+        " h",
+        ":violet[:material/bedtime:]",
+        "sleep_h",
+    ),
+    BodyMetric(
+        "quality",
+        "Sleep quality",
+        _percent,
+        ".0f",
+        "%",
+        ":yellow[:material/star:]",
+        "sleep_quality_pct",
+    ),
+    BodyMetric(
+        "deep",
+        "Deep sleep",
+        lambda d: d.deep_sleep_min,
+        ".0f",
+        " min",
+        ":blue[:material/dark_mode:]",
+    ),
+    BodyMetric(
+        "rem",
+        "REM sleep",
+        lambda d: d.rem_sleep_min,
+        ".0f",
+        " min",
+        ":green[:material/visibility:]",
+    ),
+    BodyMetric(
+        "hr",
+        "Sleep heart rate",
+        lambda d: d.sleep_hr_avg,
+        ".0f",
+        " bpm",
+        ":red[:material/favorite:]",
+        None,
+        True,
+    ),
+    BodyMetric(
+        "hrv", "HRV in sleep", lambda d: d.hrv_avg, ".0f", " ms", ":green[:material/monitor_heart:]"
+    ),
+    BodyMetric(
+        "steps", "Steps", lambda d: d.steps, ",.0f", "", ":orange[:material/directions_walk:]"
+    ),
 )
 
 
@@ -49,18 +93,21 @@ class BodyCard:
     series: list[float]  # the daily values of the period, oldest first
     level: Level | None
     lower_is_better: bool
+    icon: str
+    days: list[date]  # the day of each value in `series`
 
 
 def _average(values: Sequence[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def _values(days: Sequence[DayRecord], metric: BodyMetric, first: date, last: date) -> list[float]:
-    """The metric's daily values from `first` to `last` (inclusive), oldest first."""
-    found = [
+def _points(
+    days: Sequence[DayRecord], metric: BodyMetric, first: date, last: date
+) -> list[tuple[date, float]]:
+    """The metric's (day, value) pairs from `first` to `last` (inclusive), oldest first."""
+    return sorted(
         (d.day, v) for d in days if first <= d.day <= last and (v := metric.value(d)) is not None
-    ]
-    return [v for _, v in sorted(found)]
+    )
 
 
 def body_cards(days: Sequence[DayRecord], today: date, length: int | None) -> list[BodyCard]:
@@ -68,16 +115,17 @@ def body_cards(days: Sequence[DayRecord], today: date, length: int | None) -> li
     cards: list[BodyCard] = []
     for metric in BODY_METRICS:
         if length is None:
-            current = _values(days, metric, date.min, today)
-            before: list[float] = []
+            current = _points(days, metric, date.min, today)
+            before: list[tuple[date, float]] = []
         else:
             start = today - timedelta(days=length - 1)
-            current = _values(days, metric, start, today)
-            before = _values(
+            current = _points(days, metric, start, today)
+            before = _points(
                 days, metric, start - timedelta(days=length), start - timedelta(days=1)
             )
-        average = _average(current)
-        previous = _average(before)
+        values = [v for _, v in current]
+        average = _average(values)
+        previous = _average([v for _, v in before])
         change = (
             None
             if average is None or previous is None
@@ -87,7 +135,15 @@ def body_cards(days: Sequence[DayRecord], today: date, length: int | None) -> li
         card_level = level(metric.level_metric, average) if metric.level_metric else None
         cards.append(
             BodyCard(
-                metric.key, metric.label, value, change, current, card_level, metric.lower_is_better
+                metric.key,
+                metric.label,
+                value,
+                change,
+                values,
+                card_level,
+                metric.lower_is_better,
+                metric.icon,
+                [d for d, _ in current],
             )
         )
     return cards

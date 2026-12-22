@@ -97,11 +97,10 @@ h2, h3,
   font-size: 0.8rem;
   font-weight: 500;
 }
-.st-key-size-label p {
+[class*="st-key-size-label"] p {
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
-  text-align: right;
   white-space: nowrap;
 }
 [data-testid="stCaptionContainer"] {
@@ -181,6 +180,14 @@ h2, h3,
   font-size: 1.35rem;
 }
 
+/* three numbers in a card as wide as the others: same value size, a little tighter so it fits */
+.st-key-stats-panel .st-key-card-kda [data-testid="stMetricValue"] {
+  letter-spacing: -0.04em;
+  margin-left: -0.35rem;
+  margin-right: -0.35rem;
+  white-space: nowrap;
+}
+
 /* images can't be enlarged: no full-screen button (the logo, the map icons) */
 [data-testid="stImage"] [data-testid="StyledFullScreenButton"],
 [data-testid="stImage"] button {
@@ -252,6 +259,23 @@ h2, h3,
   scroll-margin-top: 4rem;
 }
 
+/* secondary buttons (Show more, Refresh, pager, ...): theme surface, accent on hover */
+[data-testid="stBaseButton-secondary"] {
+  background: var(--surface);
+  border-color: var(--border);
+}
+[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+[data-testid="stBaseButton-secondary"]:focus-visible {
+  background: var(--surface-hover);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+[data-testid="stBaseButton-secondary"]:active:not(:disabled) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--bg);
+}
+
 /* primary buttons: solid accent */
 [data-testid="stBaseButton-primary"],
 [data-testid="stBaseButton-primaryFormSubmit"] {
@@ -277,18 +301,15 @@ h2, h3,
   content: "None";
 }
 
-/* page controls: compact, so the whole row fits a phone */
+/* page controls: compact, so the whole row fits a phone; never a scroll area of their own */
+[class*="st-key-pager"] {
+  overflow: visible;
+  padding-bottom: 0.3rem;
+}
 [class*="st-key-pager"] button {
   min-width: 2.4rem;
   padding-left: 0.4rem;
   padding-right: 0.4rem;
-}
-
-/* on a phone the controls stack: left-align the label */
-@media (max-width: 640px) {
-  .st-key-size-label p {
-    text-align: left;
-  }
 }
 
 /* messages that fade out by themselves: shown ~4 s, then fade and collapse (views/health.py) */
@@ -299,11 +320,4 @@ h2, h3,
 @keyframes flash-out {
   0%, 80% { opacity: 1; max-height: 6rem; }
   100% { opacity: 0; max-height: 0; margin: 0; padding: 0; visibility: hidden; }
-}
-
-/* metric sparklines are drawn on a canvas filled with the page background; "lighten" lets the
-   (lighter) card surface show through, so the chart sits on the card in every theme */
-[data-testid="stMetricChart"] canvas,
-[data-testid="stMetricChart"] svg {
-  mix-blend-mode: lighten;
 }

@@ -63,7 +63,7 @@ def number(value: float | None, spec: str) -> str:
 
 def summary_cards(summary: MatchSummary, elo: int | None) -> list[SummaryCard]:
     """The stat cards shared by the Stats and Matches pages."""
-    kda = f"{summary.avg_kills:.0f} / {summary.avg_deaths:.0f} / {summary.avg_assists:.0f}"
+    kda = f"{summary.avg_kills:.0f}/{summary.avg_deaths:.0f}/{summary.avg_assists:.0f}"
     return [
         SummaryCard("matches", "Matches", str(summary.matches), None),
         SummaryCard(
@@ -73,7 +73,7 @@ def summary_cards(summary: MatchSummary, elo: int | None) -> list[SummaryCard]:
             level("win_rate_pct", summary.win_rate),
         ),
         SummaryCard("kd", "K/D", number(summary.kd, ".2f"), level("kd", summary.kd)),
-        SummaryCard("kda", "K / D / A per match", kda, None),
+        SummaryCard("kda", "K / D / A", kda, None),
         SummaryCard("kr", "K/R", number(summary.kr, ".2f"), level("kr", summary.kr)),
         SummaryCard("adr", "ADR", number(summary.adr, ".1f"), level("adr", summary.adr)),
         SummaryCard("hs", "HS %", number(summary.hs_pct, ".0f"), level("hs_pct", summary.hs_pct)),

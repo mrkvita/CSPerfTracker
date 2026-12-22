@@ -19,9 +19,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
-from analysis.body_stats import body_cards
+from analysis.body_stats import BodyCard, body_cards
 from analysis.format import duration_text
 from analysis.levels import level
 from analysis.lifestyle import lifestyle_scores
@@ -30,9 +31,9 @@ from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
 from core.models import DayRecord
-from core.pager import clamp_page, reset_page_callback, show_pager
+from core.pager import clamp_page, reset_page_callback, show_pager, size_picker
 from core.runtime import get_database, get_settings
-from core.theme import card_key, cell_style, dim_style
+from core.theme import LEVEL_COLORS, card_key, cell_style, dim_style, get_palette
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
 SLEEP_HELP = (
@@ -242,9 +243,44 @@ BODY_PERIODS = {"7 days": 7, "30 days": 30, "90 days": 90, "All": None}
 DEFAULT_BODY_PERIOD = "30 days"
 
 
-def _spark(series: list[float]) -> list[float] | None:
-    """The sparkline's values, rounded to two decimals (its hover tooltip shows them as given)."""
-    return [round(v, 2) for v in series] if len(series) >= MIN_SPARK_POINTS else None
+def _trend_figure(card: BodyCard) -> go.Figure:
+    """A small area chart of the daily values: no axes, a dashed line at the average, the hover
+    shows the day and the value with two decimals. Colored by the card's level."""
+    palette = get_palette()
+    color = LEVEL_COLORS[card.level][0] if card.level else palette.brand
+    low, high = min(card.series), max(card.series)
+    pad = (high - low) * 0.15 or 1.0
+    figure = go.Figure(
+        go.Scatter(
+            x=card.days,
+            y=card.series,
+            mode="lines",
+            line={"color": color, "width": 2, "shape": "spline", "smoothing": 0.6},
+            fill="tozeroy",  # the axis starts near the lowest value, so this fills to the bottom
+            fillcolor=_with_alpha(color, 0.16),
+            hovertemplate="%{x|%a %d %b}<br><b>%{y:,.2f}</b><extra></extra>",
+        )
+    )
+    average = sum(card.series) / len(card.series)
+    figure.add_hline(y=average, line={"color": palette.border_hover, "width": 1, "dash": "dot"})
+    figure.update_layout(
+        height=96,
+        margin={"l": 0, "r": 0, "t": 4, "b": 0},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        showlegend=False,
+        hovermode="x",
+        hoverlabel={"bgcolor": palette.surface_hover, "bordercolor": palette.border_hover},
+    )
+    figure.update_xaxes(visible=False)
+    figure.update_yaxes(visible=False, range=[low - pad, high + pad])
+    return figure
+
+
+def _with_alpha(hex_color: str, alpha: float) -> str:
+    """`#rrggbb` as an rgba() string."""
+    r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 def _show_body(stored_days: list[DayRecord], today: date) -> None:
@@ -263,14 +299,19 @@ def _show_body(stored_days: list[DayRecord], today: date) -> None:
             key = card_key(f"body-{card.key}", card.level)
             with column, st.container(border=True, key=key):
                 st.metric(
-                    card.label,
+                    f"{card.icon} {card.label}",
                     card.value,
                     delta=card.change,
                     delta_color="inverse" if card.lower_is_better else "normal",
-                    chart_data=_spark(card.series),
-                    chart_type="line",
                     border=False,
                 )
+                if len(card.series) >= MIN_SPARK_POINTS:
+                    st.plotly_chart(
+                        _trend_figure(card),
+                        width="stretch",
+                        key=f"trend-{card.key}",
+                        config={"displayModeBar": False},
+                    )
 
 
 def _pin_today() -> None:
@@ -332,27 +373,25 @@ with log_tab:
     summary = st.container()  # filled below, once the page (and so the days it covers) is known
 
     with st.container(border=True, key="daily-log"):
-        title_column, size_label, size_column, hide_column = st.columns(
-            [6, 1.6, 1.2, 2.2], vertical_alignment="center"
-        )
+        title_column, controls = st.columns([5, 7], vertical_alignment="center")
         title_column.subheader(":material/edit_calendar: Daily log")
-        with size_label.container(key="size-label"):
-            st.markdown("Days per page")
-        size = size_column.selectbox(
-            "Days per page",
-            PAGE_SIZES,
-            label_visibility="collapsed",
-            index=PAGE_SIZES.index(DEFAULT_PAGE_SIZE),
-            key="health_size",
-            on_change=reset_page_callback("health"),
-            width="stretch",
-        )
-        hide_empty = hide_column.checkbox(
-            "Hide empty days",
-            key="health_hide_empty",
-            on_change=reset_page_callback("health"),
-            help="Days with nothing entered are left out of the table (today always stays).",
-        )
+        with controls.container(
+            horizontal=True, horizontal_alignment="right", vertical_alignment="center"
+        ):
+            size = size_picker(
+                "Days per page",
+                PAGE_SIZES,
+                key="health_size",
+                prefix="health",
+                index=PAGE_SIZES.index(DEFAULT_PAGE_SIZE),
+            )
+            hide_empty = st.checkbox(
+                "Hide empty days",
+                key="health_hide_empty",
+                on_change=reset_page_callback("health"),
+                help="Days with nothing entered are left out of the table (today always stays).",
+                width="content",
+            )
 
         # Days to page through (newest first); an empty day has nothing in any editable column.
         visible = [r for r in all_rows if not (hide_empty and r.day != today and _is_empty(r))]

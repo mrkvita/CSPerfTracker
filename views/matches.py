@@ -17,7 +17,7 @@ from analysis.maps import map_icon_url, map_name
 from analysis.summary import summarize, summary_cards
 from core.choice import single_choice
 from core.models import MatchRecord
-from core.pager import clamp_page, reset_page_callback, show_pager
+from core.pager import clamp_page, show_pager, size_picker
 from core.runtime import get_database, get_settings
 from core.theme import card_key, cell_style, dim_style
 
@@ -26,7 +26,7 @@ LAYOUTS = (FEED, TABLE, MAPS)
 TABLE_SIZES = (25, 50, 100)  # rows per page of the table
 FEED_STEP = 25  # matches added by each "Show more"
 CARDS_PER_ROW = 4
-CARD_WIDTHS = [1, 1, 1, 1.7, 1, 1, 1, 1]  # the K / D / A card holds three numbers: wider
+CARDS_IN_ROW = 8  # the stat cards, all the same width
 LEVEL_MARKDOWN_COLOR = {"good": "green", "ok": "orange", "bad": "red"}  # st.markdown :color[..]
 
 
@@ -82,17 +82,10 @@ def _level_style(metric: str, value: object) -> str:
 
 def _show_table(all_matches: list[MatchRecord]) -> None:
     """The colored table, one page at a time (the history can be thousands of matches)."""
-    size_label, size_column = st.columns([6, 1.5], vertical_alignment="center")
-    size = size_column.selectbox(
-        "Rows per page",
-        TABLE_SIZES,
-        key="matches_size",
-        label_visibility="collapsed",
-        on_change=reset_page_callback("matches"),
-    )
+    with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        size = size_picker("Matches per page", TABLE_SIZES, key="matches_size", prefix="matches")
     pages = max(1, ceil(len(all_matches) / size))
     page = clamp_page("matches", pages)
-    size_label.caption(f"{len(all_matches)} matches, newest first")
     matches = all_matches[(page - 1) * size : page * size]
     table = pd.DataFrame(
         {
@@ -129,6 +122,11 @@ def _show_table(all_matches: list[MatchRecord]) -> None:
         },
     )
     show_pager("matches", page, pages)
+    first = (page - 1) * size + 1
+    st.caption(
+        f"Showing {first}–{first + len(matches) - 1} of {len(all_matches)} matches, newest first",
+        text_alignment="center",
+    )
 
 
 def _show_maps(matches: list[MatchRecord]) -> None:
@@ -171,7 +169,7 @@ if summary is None:
 elo = db.elo.latest(user_id)
 with st.container(border=True, key="stats-panel"):
     cards = summary_cards(summary, elo.elo if elo else None)
-    for column, card in zip(st.columns(CARD_WIDTHS), cards, strict=True):
+    for column, card in zip(st.columns(CARDS_IN_ROW), cards, strict=True):
         with column, st.container(border=True, key=card_key(card.name, card.level)):
             st.metric(card.label, card.value, border=False)
 
