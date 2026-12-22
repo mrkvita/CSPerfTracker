@@ -334,7 +334,8 @@ tests/
 - **Analysis** (`views/stats.py`, was "Stats"; F12): a title row with the page's one date picker on the right
   (it applies to the cards and the graph); a "Your stats" card with the FACEIT-style stat cards (K/D, K/D/A,
   HS%, ...); below it one "Correlation graphs" card: its title, first the link summary (days compared, link,
-  trust, the plain-words sentence),
+  trust, the plain-words sentence; Link and Trust are colored: no link red, weak amber, moderate or stronger green;
+  trust green from 95%, amber from 80%),
   then health-metric dropdown, performance-metric dropdown, then the chart
   (line over time by default, switch to scatter + trendline; the switch sits just above the chart). Clicking a day in the chart (either mode) opens a day
   detail section below it (that day's performance + health metric cards and a small per-match ADR bar graph,

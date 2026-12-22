@@ -6,6 +6,26 @@
 /* page and sidebar backgrounds, and the inputs, follow the theme */
 .stApp {
   background: var(--bg);
+  color: var(--text);
+}
+/* Main text takes the theme's own color: Streamlit's text color can lag one theme switch behind
+   (light text left on a new dark page), so it is set here too. Specific rules below win. */
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMetricValue"],
+h1 {
+  color: var(--text);
+}
+button [data-testid="stMarkdownContainer"] p,
+[data-testid="stMetricValue"] [data-testid="stMarkdownContainer"] p {
+  color: inherit;  /* the button's / the metric card's own color */
+}
+[data-testid="stCaptionContainer"] p,
+[data-testid="stWidgetLabel"] p {
+  color: var(--muted);
 }
 [data-testid="stHeader"] {
   background: transparent;
@@ -179,6 +199,11 @@ h2, h3,
 .st-key-stats-panel [class*="st-key-card-"] [data-testid="stMetricValue"] {
   font-size: 1.35rem;
 }
+
+/* Analysis page: the Link and Trust values by level (views/stats.py) */
+[class*="st-key-sig-"][class*="-lvl-good"] [data-testid="stMetricValue"] { color: var(--good); }
+[class*="st-key-sig-"][class*="-lvl-ok"]   [data-testid="stMetricValue"] { color: var(--ok); }
+[class*="st-key-sig-"][class*="-lvl-bad"]  [data-testid="stMetricValue"] { color: var(--bad); }
 
 /* three numbers in a card as wide as the others: same value size, a little tighter so it fits */
 .st-key-stats-panel .st-key-card-kda [data-testid="stMetricValue"] {

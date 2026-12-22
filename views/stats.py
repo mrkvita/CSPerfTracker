@@ -32,7 +32,7 @@ from analysis.correlate import (
 )
 from analysis.daily_stats import ELO_CHANGE, daily_stats
 from analysis.day_detail import day_from_points, health_cards, matches_on
-from analysis.levels import Level, level
+from analysis.levels import LINK_LEVELS, Level, level
 from analysis.lifestyle import SCORE_LABEL, lifestyle_scores
 from analysis.summary import summarize, summary_cards
 from core.config import LOCAL_TIMEZONE
@@ -270,20 +270,22 @@ def _show_link(
                 f"{factor.label} or {stat_label} is the same on every day, so nothing to compare."
             )
         return
-    link_col.metric(
-        "Link",
-        correlation.strength,
-        help=f"Pearson correlation r = {correlation.r:+.2f} (from -1 to +1; 0 means no link).",
-    )
-    trust_col.metric(
-        "Trust",
-        f"{correlation.trust:.0%}",
-        help=(
-            "How sure we can be that this link is not just luck, for this number of days "
-            f"(1 minus the p-value). {TRUST_THRESHOLD:.0%} or more is the usual bar in "
-            "statistics for calling a link real."
-        ),
-    )
+    with link_col.container(key=f"sig-link-lvl-{LINK_LEVELS[correlation.strength]}"):
+        st.metric(
+            "Link",
+            correlation.strength,
+            help=f"Pearson correlation r = {correlation.r:+.2f} (from -1 to +1; 0 means no link).",
+        )
+    with trust_col.container(key=f"sig-trust-lvl-{level('trust', correlation.trust)}"):
+        st.metric(
+            "Trust",
+            f"{correlation.trust:.0%}",
+            help=(
+                "How sure we can be that this link is not just luck, for this number of days "
+                f"(1 minus the p-value). {TRUST_THRESHOLD:.0%} or more is the usual bar in "
+                "statistics for calling a link real."
+            ),
+        )
     st.write(correlation.sentence(factor.condition, stat_label))
 
 

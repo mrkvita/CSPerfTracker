@@ -1,6 +1,6 @@
 import pytest
 
-from analysis.levels import THRESHOLDS, level
+from analysis.levels import LINK_LEVELS, THRESHOLDS, level
 from core.theme import card_key
 
 
@@ -31,3 +31,12 @@ def test_good_threshold_is_above_ok_threshold() -> None:
 def test_card_key_adds_the_level() -> None:
     assert card_key("adr", "bad") == "card-adr-lvl-bad"
     assert card_key("adr", None) == "card-adr"
+
+
+def test_trust_and_link_levels() -> None:
+    assert level("trust", 0.96) == "good"
+    assert level("trust", 0.9) == "ok"
+    assert level("trust", 0.5) == "bad"
+    assert LINK_LEVELS["No link"] == "bad"
+    assert LINK_LEVELS["Weak"] == "ok"
+    assert LINK_LEVELS["Strong"] == "good"

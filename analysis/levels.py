@@ -23,6 +23,17 @@ THRESHOLDS: dict[str, tuple[float, float]] = {
     "adr": (80.0, 70.0),
     "hs_pct": (55.0, 45.0),
     "mood": (4.0, 3.0),  # 1..5
+    "trust": (0.95, 0.8),  # 0..1; 0.95 is the usual statistics bar
+}
+
+# Link strength words (analysis/correlate.py) and their level: no link is bad, weak is ok, a
+# moderate or stronger link is good.
+LINK_LEVELS: dict[str, Level] = {
+    "No link": "bad",
+    "Weak": "ok",
+    "Moderate": "good",
+    "Strong": "good",
+    "Very strong": "good",
 }
 
 
