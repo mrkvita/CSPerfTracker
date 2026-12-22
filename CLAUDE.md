@@ -424,7 +424,7 @@ tests/
 - Planning changes (reordering, new items, sprint goals) are small direct commits to `main`.
 - **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green, no secrets
   or personal data in git, the security rules above respected, the code review run on the open PR, the README
-  updated for any user-visible behavior change, and the findings I selected fixed, before merge.
+  updated for any user-visible behavior change, the database diagram updated for any schema change, and the findings I selected fixed, before merge.
 
 ## Open questions
 
@@ -463,6 +463,9 @@ tests/
 - Keep the security & future-deployment rules above in mind for every change, but don't build
   multi-user features until I say so.
 - Don't call Suunto more than needed while developing; cache responses to a local JSON for testing.
+- **Keep `design/database.md` (the database diagram) in sync with the schema.** Whenever the database
+  structure changes (a table, a column, a constraint, a key, the schema version, or how fields are filled or
+  merged), update the diagram and its notes in the same change as the migration in `core/db/schema.py`.
 - **Keep `README.md` in sync with how the app behaves for the user.** The README is what someone reads to
   understand and use the app (what is stored and when, what a button or sync does, what a default or
   rule means, which settings exist). Whenever a change alters something the user would notice or has to

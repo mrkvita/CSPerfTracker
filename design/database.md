@@ -1,6 +1,6 @@
 # Database diagram
 
-SQLite schema (version 7) as defined in [`core/db/schema.py`](../core/db/schema.py). Renders on
+SQLite schema (version 8) as defined in [`core/db/schema.py`](../core/db/schema.py). Renders on
 GitHub and in VS Code with a Mermaid preview. Columns are listed in their real order.
 
 ```mermaid
@@ -28,9 +28,9 @@ erDiagram
         text day PK "ISO date"
         text bedtime "nullable, manual or Suunto"
         text wake_time "nullable, manual or Suunto"
-        integer coffee "nullable, 0 or 1, manual only"
-        integer mood "nullable, 1..5, manual only"
-        integer warmup_min "nullable, manual only"
+        integer coffee "nullable, 0 or 1, manual only; default No stored with a saved or synced day"
+        integer mood "nullable, 1..5, manual only; default 3 stored with a saved or synced day"
+        integer warmup_min "nullable, manual only; default 0 stored with a saved or synced day"
         real sleep_hours "nullable, derived from bedtime and wake_time on every write"
         real deep_sleep_min "nullable, Suunto"
         real rem_sleep_min "nullable, Suunto"
@@ -59,6 +59,12 @@ erDiagram
         text last_synced_at "ISO-8601"
     }
 
+    user_settings {
+        text user_id PK "part of primary key"
+        text name PK "e.g. theme"
+        text value "text, e.g. the last color theme picked (schema v8)"
+    }
+
     elo_snapshots {
         text user_id PK "part of primary key"
         text taken_at PK "ISO-8601, one per refresh"
@@ -80,7 +86,9 @@ erDiagram
     matches, and a match can exist for a day without a `days` row.
 - **Merge rule.** `days.manual_fields` lists the fields the user entered by hand. A Suunto sync
   replaces the fields it has a value for (also manual ones, which then stop being manual) and leaves
-  the rest alone; coffee, mood and warm-up entered by hand are never replaced. For `workouts` the
+  the rest alone; coffee, mood and warm-up entered by hand are never replaced. Saving a row and a
+  sync both also store the defaults of those three (No, 3, 0) where they are empty, as manual values
+  (`DayFacade.fill_defaults`), so a synced day has `source` "merged". For `workouts` the
   same rule applies per type: a sync with endurance workouts for a day replaces that day's manual
   endurance ones (the same for strength), and manual workouts of a type Suunto has none of stay. A
   sync also replaces the day's earlier synced workouts. Saving manual workouts replaces the whole day.
@@ -103,5 +111,7 @@ erDiagram
   is 0..1.
 - **`sync_state`** has no relation to other tables. It holds one "last synced" time per user and
   source (written by every refresh since F2).
+- **`user_settings`** (schema version 8) holds small per-user name/value settings. Today there is
+  one, `theme`: the last color theme picked, read when a session starts (`db.settings`).
 - **`elo_snapshots`** gets one row per FACEIT refresh (schema version 2), so Elo can be tracked over
   time and "Elo change" computed later. The API only gives the current Elo.
