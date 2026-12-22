@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
 
 import streamlit as st
@@ -38,23 +38,38 @@ class Palette:
     brand: str  # the main accent
     brand_hover: str
     brand_2: str  # a second accent next to it
+    # optional in the file: the dark-theme defaults
+    text: str = "#e6e8ee"  # main text
+    on_brand: str = "#ffffff"  # text on a solid accent (primary button)
+    good: str = "#3ecf8e"  # levels: good / ok / bad (also win / loss)
+    ok: str = "#ffb547"
+    bad: str = "#ff5a5f"
+    mode: str = "dark"  # "dark" or "light": Streamlit's base theme for its own widgets
 
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def load_themes(path: Path = THEMES_PATH) -> dict[str, Palette]:
-    """The themes of `assets/themes.toml`, in file order; a missing key or bad color is an error."""
+    """The themes of `assets/themes.toml`, in file order; a missing key, an unknown key or a bad
+    color is an error."""
     with path.open("rb") as file:
         raw = tomllib.load(file)
-    wanted = [f.name for f in fields(Palette)]
+    every = [f.name for f in fields(Palette)]
+    required = {f.name for f in fields(Palette) if f.default is MISSING}
     themes: dict[str, Palette] = {}
     for name, colors in raw.items():
-        if not isinstance(colors, dict) or set(colors) != set(wanted):
-            raise ValueError(f"theme {name!r} in {path.name} needs exactly these colors: {wanted}")
-        for key, color in colors.items():
-            if not isinstance(color, str) or not HEX_COLOR.fullmatch(color):
-                raise ValueError(f"theme {name!r}: {key} = {color!r} is not a #rrggbb color")
+        if not isinstance(colors, dict) or not required <= set(colors) <= set(every):
+            raise ValueError(
+                f"theme {name!r} in {path.name} needs {sorted(required)} and may also have "
+                f"{sorted(set(every) - required)}"
+            )
+        for key, value in colors.items():
+            if key == "mode":
+                if value not in ("dark", "light"):
+                    raise ValueError(f'theme {name!r}: mode must be "dark" or "light"')
+            elif not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
+                raise ValueError(f"theme {name!r}: {key} = {value!r} is not a #rrggbb color")
         themes[name] = Palette(**colors)
     if not themes:
         raise ValueError(f"{path.name} has no themes")
@@ -74,6 +89,11 @@ def streamlit_theme_options(palette: Palette) -> dict[str, str]:
     """Streamlit's own theme options for a palette: the colors its widgets and tables draw with
     (a table is a canvas, so the stylesheet can't reach it)."""
     return {
+        "theme.base": palette.mode,
+        "theme.textColor": palette.text,
+        "theme.greenColor": palette.good,
+        "theme.yellowColor": palette.ok,
+        "theme.redColor": palette.bad,
         "theme.primaryColor": palette.brand,
         "theme.linkColor": palette.brand,
         "theme.violetColor": palette.brand_2,
@@ -119,20 +139,24 @@ def dim_style() -> str:
     return f"color: {get_palette().muted}"
 
 
-# text color, cell fill: green (good), amber (ok), rose (bad); the same colors as assets/style.css
-LEVEL_COLORS = {
-    "good": ("#3ecf8e", "rgba(62, 207, 142, 0.14)"),
-    "ok": ("#ffb547", "rgba(255, 181, 71, 0.14)"),
-    "bad": ("#ff5a5f", "rgba(255, 90, 95, 0.14)"),
-}
+def level_color(level: str) -> str:
+    """The theme's color of a level: "good", "ok" or "bad"."""
+    palette = get_palette()
+    return {"good": palette.good, "ok": palette.ok, "bad": palette.bad}[level]
+
+
+def with_alpha(hex_color: str, alpha: float) -> str:
+    """`#rrggbb` as an rgba() string."""
+    r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 def cell_style(level: str | None) -> str:
     """CSS for a table cell (pandas Styler) colored by its level; "" when it has none."""
     if level is None:
         return ""
-    color, fill = LEVEL_COLORS[level]
-    return f"color: {color}; background-color: {fill}; font-weight: 600"
+    color = level_color(level)
+    return f"color: {color}; background-color: {with_alpha(color, 0.16)}; font-weight: 600"
 
 
 def card_key(name: str, level: str | None) -> str:

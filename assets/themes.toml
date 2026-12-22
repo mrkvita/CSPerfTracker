@@ -10,6 +10,12 @@
 #   muted                    captions and secondary text
 #   brand, brand_hover       the main accent
 #   brand_2                  a second accent next to it
+#
+# Optional (a dark theme works without them; a light theme needs all of them):
+#   mode                     "dark" (default) or "light": Streamlit's base look for its own widgets
+#   text                     main text color
+#   on_brand                 text on a solid accent (the primary button)
+#   good, ok, bad            level colors: green / amber / rose, also win and loss
 
 ["Hot pink"]
 bg = "#0f1115"
@@ -49,3 +55,58 @@ muted = "#a39683"
 brand = "#ff8a3d"
 brand_hover = "#ffa566"
 brand_2 = "#ffd166"
+
+["Gruvbox"]
+bg = "#282828"
+sidebar = "#1d2021"
+surface = "#32302f"
+surface_hover = "#3c3836"
+panel = "#2d2b2a"
+border = "#504945"
+border_hover = "#665c54"
+muted = "#a89984"
+brand = "#fabd2f"
+brand_hover = "#fcd05a"
+brand_2 = "#83a598"
+text = "#ebdbb2"
+on_brand = "#282828"
+good = "#b8bb26"
+ok = "#fe8019"
+bad = "#fb4934"
+
+["Pastel dark"]
+bg = "#1f1d2b"
+sidebar = "#181723"
+surface = "#2a2839"
+surface_hover = "#322f45"
+panel = "#242234"
+border = "#3a3752"
+border_hover = "#4d4970"
+muted = "#9a97b8"
+brand = "#c4a7ff"
+brand_hover = "#d6c2ff"
+brand_2 = "#8fe3cf"
+text = "#e8e6f5"
+on_brand = "#1f1d2b"
+good = "#9be3b4"
+ok = "#f6d38a"
+bad = "#f59ab0"
+
+["Pastel light"]
+mode = "light"
+bg = "#fbf7f4"
+sidebar = "#f3ecf3"
+surface = "#ffffff"
+surface_hover = "#f6eff6"
+panel = "#f8f2f6"
+border = "#e6dce6"
+border_hover = "#d2c2d6"
+muted = "#7d7391"
+brand = "#9b6fe0"
+brand_hover = "#b28cee"
+brand_2 = "#2fa893"
+text = "#3b3550"
+on_brand = "#ffffff"
+good = "#2e9f76"
+ok = "#c98a2b"
+bad = "#d9546a"

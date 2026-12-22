@@ -1,4 +1,4 @@
-/* Minimal dark look on top of .streamlit/config.toml: flat surfaces, thin borders, muted color
+/* Minimal look on top of .streamlit/config.toml: flat surfaces, thin borders, muted color
    accents (no glows or gradients). The colors are the variables --bg, --sidebar, --surface,
    --surface-hover, --panel, --border, --border-hover, --muted, --brand, --brand-hover and --brand-2,
    which core/theme.py sets for the theme picked in the sidebar. Static file: no user data in here. */
@@ -86,7 +86,7 @@ h1 {
 h2, h3,
 [data-testid="stHeading"] h2,
 [data-testid="stHeading"] h3 {
-  color: #e6e8ee !important;
+  color: var(--text) !important;
   font-weight: 600;
   letter-spacing: -0.005em;
 }
@@ -124,30 +124,30 @@ h2, h3,
 }
 .st-key-card-days    { --accent: var(--brand); }
 .st-key-card-sleep   { --accent: var(--brand-2); }
-.st-key-card-mood    { --accent: #ff8a4c; }
-.st-key-card-coffee  { --accent: #ffb547; }
-.st-key-card-workout { --accent: #3ecf8e; }
+.st-key-card-mood    { --accent: color-mix(in srgb, var(--ok) 50%, var(--bad)); }
+.st-key-card-coffee  { --accent: var(--ok); }
+.st-key-card-workout { --accent: var(--good); }
 .st-key-card-score   { --accent: var(--brand-2); }
 /* Stats page cards (matches and elo keep the default blue) */
-.st-key-card-winrate { --accent: #3ecf8e; }
+.st-key-card-winrate { --accent: var(--good); }
 .st-key-card-kd      { --accent: var(--brand-2); }
 .st-key-card-kda     { --accent: var(--brand); }
-.st-key-card-kr      { --accent: #ff5a5f; }
-.st-key-card-adr     { --accent: #ffb547; }
-.st-key-card-hs      { --accent: #ff8a4c; }
+.st-key-card-kr      { --accent: var(--bad); }
+.st-key-card-adr     { --accent: var(--ok); }
+.st-key-card-hs      { --accent: color-mix(in srgb, var(--ok) 50%, var(--bad)); }
 /* day detail cards: performance blue, health violet */
 [class*="st-key-card-day-perf-"]   { --accent: var(--brand); }
 [class*="st-key-card-day-health-"] { --accent: var(--brand-2); }
 /* mood: 1 (very bad) .. 5 (very good), rose through amber to green */
-.st-key-card-mood-1 { --accent: #ff5a5f; }
-.st-key-card-mood-2 { --accent: #ff8a4c; }
-.st-key-card-mood-3 { --accent: #ffb547; }
-.st-key-card-mood-4 { --accent: #8fd16b; }
-.st-key-card-mood-5 { --accent: #3ecf8e; }
+.st-key-card-mood-1 { --accent: var(--bad); }
+.st-key-card-mood-2 { --accent: color-mix(in srgb, var(--ok) 50%, var(--bad)); }
+.st-key-card-mood-3 { --accent: var(--ok); }
+.st-key-card-mood-4 { --accent: color-mix(in srgb, var(--good) 65%, var(--ok)); }
+.st-key-card-mood-5 { --accent: var(--good); }
 /* value levels (core/theme.py card_key): green good, amber ok, rose bad; after the base colors */
-[class*="st-key-card-"][class*="-lvl-good"] { --accent: #3ecf8e; }
-[class*="st-key-card-"][class*="-lvl-ok"]   { --accent: #ffb547; }
-[class*="st-key-card-"][class*="-lvl-bad"]  { --accent: #ff5a5f; }
+[class*="st-key-card-"][class*="-lvl-good"] { --accent: var(--good); }
+[class*="st-key-card-"][class*="-lvl-ok"]   { --accent: var(--ok); }
+[class*="st-key-card-"][class*="-lvl-bad"]  { --accent: var(--bad); }
 [class*="st-key-card-"] [data-testid="stMetricLabel"] p {
   color: var(--muted);
   font-size: 0.8rem;
@@ -206,8 +206,8 @@ h2, h3,
 [class*="st-key-match-"]:hover {
   background: var(--surface-hover);
 }
-[class*="st-key-match-win-"]  { border-left-color: #3ecf8e !important; }
-[class*="st-key-match-loss-"] { border-left-color: #ff5a5f !important; }
+[class*="st-key-match-win-"]  { border-left-color: var(--good) !important; }
+[class*="st-key-match-loss-"] { border-left-color: var(--bad) !important; }
 [class*="st-key-card-map-"],
 [class*="st-key-card-last"],
 [class*="st-key-card-form"],
@@ -281,14 +281,14 @@ h2, h3,
 [data-testid="stBaseButton-primaryFormSubmit"] {
   background: var(--brand);
   border: 0;
-  color: #fff;
+  color: var(--on-brand);
   font-weight: 600;
   transition: background 0.15s ease;
 }
 [data-testid="stBaseButton-primary"]:hover,
 [data-testid="stBaseButton-primaryFormSubmit"]:hover {
   background: var(--brand-hover);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 /* sidebar */

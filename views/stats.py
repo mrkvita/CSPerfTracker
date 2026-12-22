@@ -39,10 +39,8 @@ from core.config import LOCAL_TIMEZONE
 from core.db.facades.elo_facade import EloSnapshot
 from core.models import MatchRecord
 from core.runtime import get_database, get_settings
-from core.theme import card_key, get_palette
+from core.theme import card_key, get_palette, level_color
 
-WIN_COLOR = "#3ecf8e"  # (the chart lines take the theme's two accents)
-LOSS_COLOR = "#ff5a5f"
 LINE_MODE = "Line over time"
 SCATTER_MODE = "Scatter"
 CHART_KEY = "graph-chart"
@@ -315,12 +313,13 @@ def day_figure(day_matches: list[MatchRecord]) -> go.Figure | None:
     played = [m for m in day_matches if m.adr is not None]
     if not played:
         return None
+    win_color, loss_color = level_color("good"), level_color("bad")
     figure = go.Figure(
         go.Bar(
             # a position per match, not the label: two matches can share score and map
             x=list(range(len(played))),
             y=[m.adr for m in played],
-            marker_color=[WIN_COLOR if m.won else LOSS_COLOR for m in played],
+            marker_color=[win_color if m.won else loss_color for m in played],
             customdata=[
                 [
                     _score_text(m),

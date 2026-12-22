@@ -33,7 +33,7 @@ from core.markdown import literal
 from core.models import DayRecord
 from core.pager import clamp_page, reset_page_callback, show_pager, size_picker
 from core.runtime import get_database, get_settings
-from core.theme import LEVEL_COLORS, card_key, cell_style, dim_style, get_palette
+from core.theme import card_key, cell_style, dim_style, get_palette, level_color, with_alpha
 from sources.manual import DayRow, ManualInputError, parse_clock_time
 
 SLEEP_HELP = (
@@ -247,7 +247,7 @@ def _trend_figure(card: BodyCard) -> go.Figure:
     """A small area chart of the daily values: no axes, a dashed line at the average, the hover
     shows the day and the value with two decimals. Colored by the card's level."""
     palette = get_palette()
-    color = LEVEL_COLORS[card.level][0] if card.level else palette.brand
+    color = level_color(card.level) if card.level else palette.brand
     low, high = min(card.series), max(card.series)
     pad = (high - low) * 0.15 or 1.0
     figure = go.Figure(
@@ -257,7 +257,7 @@ def _trend_figure(card: BodyCard) -> go.Figure:
             mode="lines",
             line={"color": color, "width": 2, "shape": "spline", "smoothing": 0.6},
             fill="tozeroy",  # the axis starts near the lowest value, so this fills to the bottom
-            fillcolor=_with_alpha(color, 0.16),
+            fillcolor=with_alpha(color, 0.16),
             hovertemplate="%{x|%a %d %b}<br><b>%{y:,.2f}</b><extra></extra>",
         )
     )
@@ -275,12 +275,6 @@ def _trend_figure(card: BodyCard) -> go.Figure:
     figure.update_xaxes(visible=False)
     figure.update_yaxes(visible=False, range=[low - pad, high + pad])
     return figure
-
-
-def _with_alpha(hex_color: str, alpha: float) -> str:
-    """`#rrggbb` as an rgba() string."""
-    r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 def _show_body(stored_days: list[DayRecord], today: date) -> None:

@@ -20,7 +20,10 @@ brand_2 = "#00000a"
 
 
 def test_shipped_themes_load_in_file_order() -> None:
-    assert list(THEMES) == ["Hot pink", "Midnight", "Ember"]
+    assert list(THEMES)[:3] == ["Hot pink", "Midnight", "Ember"]
+    assert {"Gruvbox", "Pastel dark", "Pastel light"} <= set(THEMES)
+    assert THEMES["Pastel light"].mode == "light"
+    assert THEMES["Hot pink"].mode == "dark"  # the default
     assert THEMES["Hot pink"].brand == "#ff4fa8"
 
 
@@ -33,7 +36,7 @@ def test_a_new_block_is_a_new_theme(tmp_path: Path) -> None:
 def test_a_missing_color_is_an_error(tmp_path: Path) -> None:
     file = tmp_path / "themes.toml"
     file.write_text(GOOD.replace('brand_2 = "#00000a"\n', ""), encoding="utf-8")
-    with pytest.raises(ValueError, match="needs exactly these colors"):
+    with pytest.raises(ValueError, match="needs"):
         load_themes(file)
 
 
@@ -42,3 +45,22 @@ def test_a_bad_color_is_an_error(tmp_path: Path) -> None:
     file.write_text(GOOD.replace("#000008", "pink"), encoding="utf-8")
     with pytest.raises(ValueError, match="not a #rrggbb color"):
         load_themes(file)
+
+
+def test_an_unknown_key_or_mode_is_an_error(tmp_path: Path) -> None:
+    file = tmp_path / "themes.toml"
+    file.write_text(GOOD + 'color = "#000000"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="needs"):
+        load_themes(file)
+    file.write_text(GOOD + 'mode = "dim"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="mode must be"):
+        load_themes(file)
+
+
+def test_optional_colors_default_to_the_dark_ones(tmp_path: Path) -> None:
+    file = tmp_path / "themes.toml"
+    file.write_text(GOOD + 'mode = "light"\ntext = "#111111"\n', encoding="utf-8")
+    theme = load_themes(file)["A"]
+    assert theme.mode == "light"
+    assert theme.text == "#111111"
+    assert theme.good == "#3ecf8e"
