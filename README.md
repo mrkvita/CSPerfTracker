@@ -58,6 +58,17 @@ score = sum(weight_i * scaled_i) / sum(weight_i)      # over the factors that co
 - Weights are constants in one place and can be changed. Suunto extras (HRV, deep/REM, steps, ...) are
   not part of the score.
 
+## Color themes
+
+Pick a theme in the sidebar ("Color theme"): Hot pink, Midnight, Ember, Gruvbox, Pastel dark or Pastel
+light. **The app remembers your last pick** (stored in the database next to your other data, per
+user), so it opens in that theme next time, also in another browser or after a restart. An address
+with `?theme=<name>` (for example `?theme=Midnight`) wins over the saved pick for that visit and does
+not change it; picking a theme in the sidebar saves it again.
+
+The themes are defined in `assets/themes.toml`. To add one, copy a block there, change the name and
+colors, and run `PYTHONPATH=. python design/make_favicons.py` to draw its app icon.
+
 ## Defaults in the daily log
 
 Coffee, mood and warm-up are things only you can tell (a watch can't), so an empty cell shows a

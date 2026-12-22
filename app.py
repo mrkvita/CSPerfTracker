@@ -15,6 +15,7 @@ from core.runtime import get_database, get_settings
 from core.theme import (
     DEFAULT_THEME,
     THEME_KEY,
+    THEME_SETTING,
     THEMES,
     apply_streamlit_theme,
     apply_theme,
@@ -92,8 +93,11 @@ def sync_suunto(full: bool = False) -> None:
                 st.sidebar.info(f"Saved, but not counted as endurance or strength: {skipped}.")
 
 
-if THEME_KEY not in st.session_state:  # a refresh keeps the theme through the address (?theme=)
-    wanted = st.query_params.get("theme", DEFAULT_THEME)
+if THEME_KEY not in st.session_state:
+    # the address wins (a link, a refresh), then the theme picked last time, then the default
+    wanted = st.query_params.get("theme") or get_database().settings.get(
+        get_settings().user_id, THEME_SETTING
+    )
     st.session_state[THEME_KEY] = wanted if wanted in THEMES else DEFAULT_THEME
 st.set_page_config(
     page_title="CS2 performance tracker", page_icon=str(favicon_path()), layout="wide"
@@ -137,6 +141,7 @@ with st.sidebar:
 
 def _remember_theme() -> None:
     st.query_params["theme"] = st.session_state[THEME_KEY]
+    get_database().settings.set(get_settings().user_id, THEME_SETTING, st.session_state[THEME_KEY])
     apply_streamlit_theme(get_palette())  # (before the rerun starts, so the browser gets it)
 
 

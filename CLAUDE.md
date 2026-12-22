@@ -291,6 +291,8 @@ core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (
                          # sync_days (DaySource -> DB via merge_synced, at most once a day)
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
+                         # (the picked color theme is saved per user in `user_settings`, schema v8, via `db.settings`;
+                         # load order: ?theme= address, saved pick, default)
 assets/themes.toml       # the color themes, one table each (11 colors + optional text, on_brand, good/ok/bad, mode = dark|light);
                          # six now (Hot pink, Midnight, Ember, Gruvbox, Pastel dark, Pastel light). Add a block + run design/make_favicons.py
 core/theme.py            # loads and validates them (load_themes); the themes (picked in the sidebar, kept in ?theme=) as CSS variables +

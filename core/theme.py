@@ -21,6 +21,7 @@ from core.config import PROJECT_ROOT
 STYLE_PATH = PROJECT_ROOT / "assets" / "style.css"
 THEMES_PATH = PROJECT_ROOT / "assets" / "themes.toml"  # the color themes (one table each)
 THEME_KEY = "theme"  # session state key of the picked theme's name
+THEME_SETTING = "theme"  # name of the saved pick in the per-user settings (core/db)
 
 
 @dataclass(frozen=True)
