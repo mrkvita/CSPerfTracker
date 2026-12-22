@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from statistics import median
 
-from analysis.correlate import _clock_hours, _wake_hours
+from analysis.correlate import DEFAULT_COFFEE, DEFAULT_MOOD, _clock_hours, _wake_hours
 from core.models import DayRecord
 
 SCORE_LABEL = "Lifestyle score (0-1)"  # dropdown entry and axis title
@@ -41,8 +41,7 @@ REGULARITY_LIMIT_H = 2.0
 
 # Defaults for what was not logged: a day counts as if these were entered (no coffee, a normal mood,
 # no warm-up, no workouts). Fall asleep / wake-up time have none: a night can't be guessed.
-DEFAULT_COFFEE = False
-DEFAULT_MOOD = 3
+# (DEFAULT_COFFEE and DEFAULT_MOOD live in analysis/correlate.py, shared with the factor graphs.)
 
 NEUTRAL = 0.5  # a min-max factor that has only one distinct value so far
 

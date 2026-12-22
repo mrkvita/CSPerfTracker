@@ -54,10 +54,30 @@ def test_factor_vs_stat_is_sorted_by_day() -> None:
     assert list(table["day"]) == [date(2026, 12, 1), date(2026, 12, 3)]
 
 
-def test_missing_values_are_left_out_not_counted_as_zero() -> None:
+def test_missing_values_are_left_out() -> None:
     stat = {date(2026, 12, 1): 80.0}
-    for label in ("Coffee (0 = no, 1 = yes)", "Warm-up (min)", "Endurance (min)", "Strength (min)"):
+    for label in (
+        "Sleep (h)",
+        "Fall asleep time",
+        "Wake-up time",
+        "Steps",
+        "Sleep quality (Suunto, 0-1)",
+    ):
         assert factor_vs_stat([day(1)], stat, factor(label)).empty
+
+
+def test_not_logged_counts_as_the_default() -> None:
+    """Coffee, mood, warm-up and workouts that were not logged count as No, Normal and 0 minutes."""
+    stat = {date(2026, 12, 1): 80.0}
+    expected = {
+        "Coffee (0 = no, 1 = yes)": 0.0,
+        "Mood (1-5)": 3.0,
+        "Warm-up (min)": 0.0,
+        "Endurance (min)": 0.0,
+        "Strength (min)": 0.0,
+    }
+    for label, value in expected.items():
+        assert list(factor_vs_stat([day(1)], stat, factor(label))["factor"]) == [value]
 
 
 def test_every_factor_reads_its_day_field() -> None:

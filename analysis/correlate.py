@@ -105,20 +105,27 @@ def _wake_hours(moment: datetime | None) -> float | None:
     return None if moment is None else moment.hour + moment.minute / 60
 
 
-def _yes_no(value: bool | None) -> float | None:
-    return None if value is None else float(value)
+# What a day counts as when it was not logged (the Health table shows the same): no coffee, a normal
+# mood, no warm-up, no workouts. The lifestyle score uses them too.
+DEFAULT_COFFEE = False
+DEFAULT_MOOD = 3
 
 
-# A day without a value for a factor is left out of that factor's graph, never counted as 0.
+def _yes_no(value: bool | None) -> float:
+    return float(DEFAULT_COFFEE if value is None else value)
+
+
+# A day without a value for a factor is left out of that factor's graph, except those with a default
+# above (coffee, mood, warm-up, workouts): not logged counts as the default.
 FACTORS: tuple[Factor, ...] = (
     Factor("Sleep (h)", "more sleep", lambda d: d.sleep_hours),
     Factor("Fall asleep time", "a later fall asleep time", lambda d: _clock_hours(d.bedtime), True),
     Factor("Wake-up time", "a later wake-up time", lambda d: _wake_hours(d.wake_time), True),
     Factor("Coffee (0 = no, 1 = yes)", "coffee", lambda d: _yes_no(d.coffee)),
-    Factor("Mood (1-5)", "a better mood", lambda d: d.mood),
-    Factor("Warm-up (min)", "more warm-up", lambda d: d.warmup_min),
-    Factor("Endurance (min)", "more endurance training", lambda d: d.endurance_min),
-    Factor("Strength (min)", "more strength training", lambda d: d.strength_min),
+    Factor("Mood (1-5)", "a better mood", lambda d: DEFAULT_MOOD if d.mood is None else d.mood),
+    Factor("Warm-up (min)", "more warm-up", lambda d: d.warmup_min or 0),
+    Factor("Endurance (min)", "more endurance training", lambda d: d.endurance_min or 0),
+    Factor("Strength (min)", "more strength training", lambda d: d.strength_min or 0),
     Factor("Sleep quality (Suunto, 0-1)", "better sleep quality", lambda d: d.sleep_quality),
     Factor("Deep sleep (min)", "more deep sleep", lambda d: d.deep_sleep_min),
     Factor("REM sleep (min)", "more REM sleep", lambda d: d.rem_sleep_min),

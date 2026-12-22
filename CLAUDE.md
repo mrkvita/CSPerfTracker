@@ -245,7 +245,7 @@ Treat this as a codebase that may go public, even though today it's one user on 
   scatter (factor on x, daily stat on y) + OLS trendline + the link in plain words next to it (strength, direction, number of days and a trust score = 1 minus
   the p-value of r; below the usual 95% bar the wording is weaker, "early sign only, not proven yet";
   the exact Pearson r only in a tooltip).
-- **Factors**: sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
+- **Factors** (a day with no value for one is left out of its graph, except coffee, mood, warm-up and workouts: not logged counts as the default, No / Normal / 0 min, the same as in the Health table and the score): sleep duration and fall asleep / wake-up time, coffee (yes/no), mood (1..5),
   warm-up minutes, workout minutes (endurance, strength). Suunto extras are factors too (sleep quality
   F8; deep sleep, REM sleep, sleep heart rate, HRV in sleep and steps F9). They are kept out of the Health table
   (a separate Suunto view is planned) and out of the lifestyle score. Recovery has no data (see "Suunto").
