@@ -15,6 +15,7 @@ import streamlit as st
 from analysis.levels import Level, level
 from analysis.maps import map_icon_url, map_name
 from analysis.summary import summarize, summary_cards
+from core.choice import single_choice
 from core.models import MatchRecord
 from core.pager import clamp_page, reset_page_callback, show_pager
 from core.runtime import get_database, get_settings
@@ -174,9 +175,7 @@ with st.container(border=True, key="stats-panel"):
         with column, st.container(border=True, key=card_key(card.name, card.level)):
             st.metric(card.label, card.value, border=False)
 
-layout = st.segmented_control(
-    "Layout", LAYOUTS, default=FEED, key="matches_layout", label_visibility="collapsed"
-)
+layout = single_choice("Layout", list(LAYOUTS), default=FEED, key="matches_layout")
 newest_first = matches[::-1]
 if layout == TABLE:
     _show_table(newest_first)

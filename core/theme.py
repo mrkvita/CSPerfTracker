@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import streamlit as st
+from streamlit import config as st_config
 
 from core.config import PROJECT_ROOT
 
@@ -55,6 +56,39 @@ DEFAULT_THEME = "Hot pink"
 def get_palette() -> Palette:
     """The palette of the theme picked in this session."""
     return THEMES.get(st.session_state.get(THEME_KEY, DEFAULT_THEME), THEMES[DEFAULT_THEME])
+
+
+def streamlit_theme_options(palette: Palette) -> dict[str, str]:
+    """Streamlit's own theme options for a palette: the colors its widgets and tables draw with
+    (a table is a canvas, so the stylesheet can't reach it)."""
+    return {
+        "theme.primaryColor": palette.brand,
+        "theme.linkColor": palette.brand,
+        "theme.violetColor": palette.brand_2,
+        "theme.blueColor": palette.brand_2,
+        "theme.backgroundColor": palette.bg,
+        "theme.secondaryBackgroundColor": palette.surface,
+        "theme.borderColor": palette.border,
+        "theme.dataframeBorderColor": palette.border,
+        "theme.dataframeHeaderBackgroundColor": palette.surface,
+        "theme.dataframeHeaderTextColor": palette.muted,
+        "theme.sidebar.backgroundColor": palette.sidebar,
+    }
+
+
+def apply_streamlit_theme(palette: Palette) -> bool:
+    """Set Streamlit's theme options to the palette; True if any of them changed.
+
+    The browser gets the theme at the start of each run, so after a change the run that made it
+    is one behind: the caller reruns once (or, for a picker, the change happens in its callback,
+    which runs before the next run starts). The options are process-wide: fine for one user.
+    """
+    changed = False
+    for name, value in streamlit_theme_options(palette).items():
+        if st_config.get_option(name) != value:
+            st_config.set_option(name, value)
+            changed = True
+    return changed
 
 
 def favicon_name(theme: str) -> str:

@@ -12,7 +12,15 @@ import streamlit as st
 from core.markdown import literal
 from core.refresh import refresh_matches, sync_days
 from core.runtime import get_database, get_settings
-from core.theme import DEFAULT_THEME, THEME_KEY, THEMES, apply_theme, favicon_path
+from core.theme import (
+    DEFAULT_THEME,
+    THEME_KEY,
+    THEMES,
+    apply_streamlit_theme,
+    apply_theme,
+    favicon_path,
+    get_palette,
+)
 from sources.faceit import FaceitClient, FaceitError, FaceitSource
 from sources.suunto import SuuntoClient, SuuntoError, SuuntoSource
 from sources.suunto.activities import classify
@@ -87,6 +95,8 @@ def sync_suunto(full: bool = False) -> None:
 if THEME_KEY not in st.session_state:  # a refresh keeps the theme through the address (?theme=)
     wanted = st.query_params.get("theme", DEFAULT_THEME)
     st.session_state[THEME_KEY] = wanted if wanted in THEMES else DEFAULT_THEME
+if apply_streamlit_theme(get_palette()):  # a new session on another theme: once more, now themed
+    st.rerun()
 st.set_page_config(
     page_title="CS2 performance tracker", page_icon=str(favicon_path()), layout="wide"
 )
@@ -118,6 +128,7 @@ with st.sidebar:
 
 def _remember_theme() -> None:
     st.query_params["theme"] = st.session_state[THEME_KEY]
+    apply_streamlit_theme(get_palette())  # (before the rerun starts, so the browser gets it)
 
 
 with st.sidebar:

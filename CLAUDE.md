@@ -292,7 +292,11 @@ core/refresh.py          # refresh use cases, source-agnostic: refresh_matches (
 core/daily_log.py        # Health-table use case: load_rows / save_rows (validates, saves only changed fields)
 core/runtime.py          # cached Settings + Database for the Streamlit process (app.py and views use it)
 core/theme.py            # three color themes (picked in the sidebar, kept in ?theme=) as CSS variables +
-                         # assets/style.css (static; called from app.py); card_key, cell_style
+                         # assets/style.css (static; called from app.py); card_key, cell_style. Streamlit's own
+                         # canvas widgets (tables, switches) take the palette through its `theme.*` config options,
+                         # set at runtime in the picker callback (unofficial, fine for personal use, may break on
+                         # a Streamlit upgrade; check tables after one)
+core/choice.py           # single_choice: a segmented control that can't be un-picked (pressing the selected one again)
 assets/favicon-<theme>.png # the app icon per color theme (browser tab, sidebar logo, Home), drawn by design/make_favicons.py
 core/pager.py            # first / prev / page number / next / last controls shared by Health and Matches
 sources/base.py          # MatchSource / DaySource protocols

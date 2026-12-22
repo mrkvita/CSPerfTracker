@@ -25,6 +25,7 @@ from analysis.body_stats import body_cards
 from analysis.format import duration_text
 from analysis.levels import level
 from analysis.lifestyle import lifestyle_scores
+from core.choice import single_choice
 from core.config import LOCAL_TIMEZONE
 from core.daily_log import build_rows, save_rows
 from core.markdown import literal
@@ -241,17 +242,18 @@ BODY_PERIODS = {"7 days": 7, "30 days": 30, "90 days": 90, "All": None}
 DEFAULT_BODY_PERIOD = "30 days"
 
 
+def _spark(series: list[float]) -> list[float] | None:
+    """The sparkline's values, rounded to two decimals (its hover tooltip shows them as given)."""
+    return [round(v, 2) for v in series] if len(series) >= MIN_SPARK_POINTS else None
+
+
 def _show_body(stored_days: list[DayRecord], today: date) -> None:
     """Body stats tab: a card per Suunto number (average over the period, its change against the
     period before, a small line of the daily values)."""
-    period = st.segmented_control(
-        "Period",
-        list(BODY_PERIODS),
-        default=DEFAULT_BODY_PERIOD,
-        key="health_body_period",
-        label_visibility="collapsed",
+    period = single_choice(
+        "Period", list(BODY_PERIODS), default=DEFAULT_BODY_PERIOD, key="health_body_period"
     )
-    cards = body_cards(stored_days, today, BODY_PERIODS[period or DEFAULT_BODY_PERIOD])
+    cards = body_cards(stored_days, today, BODY_PERIODS[period])
     if not any(card.series for card in cards):
         st.info("No Suunto numbers in this period yet. Press **Sync Suunto** in the sidebar.")
         return
@@ -265,7 +267,7 @@ def _show_body(stored_days: list[DayRecord], today: date) -> None:
                     card.value,
                     delta=card.change,
                     delta_color="inverse" if card.lower_is_better else "normal",
-                    chart_data=card.series if len(card.series) >= MIN_SPARK_POINTS else None,
+                    chart_data=_spark(card.series),
                     chart_type="line",
                     border=False,
                 )
