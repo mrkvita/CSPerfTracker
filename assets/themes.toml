@@ -1,0 +1,51 @@
+# Color themes of the app, shown in the sidebar picker in this order; the first one is the default.
+# To add one: copy a block, give it a new name, change the colors, then run
+#   PYTHONPATH=. python design/make_favicons.py
+# to draw its app icon (assets/favicon-<name>.png). Colors are #rrggbb. Every key is required.
+#
+#   bg, sidebar              page and sidebar background
+#   surface, surface_hover   cards and table-like rows
+#   panel                    the big panels
+#   border, border_hover     outlines
+#   muted                    captions and secondary text
+#   brand, brand_hover       the main accent
+#   brand_2                  a second accent next to it
+
+["Hot pink"]
+bg = "#0f1115"
+sidebar = "#0b0d11"
+surface = "#151821"
+surface_hover = "#181c26"
+panel = "#12151b"
+border = "#262b36"
+border_hover = "#353b4a"
+muted = "#8b93a7"
+brand = "#ff4fa8"
+brand_hover = "#ff7ab9"
+brand_2 = "#b57bff"
+
+["Midnight"]
+bg = "#0b1120"
+sidebar = "#080d18"
+surface = "#121b2f"
+surface_hover = "#16213a"
+panel = "#0f1729"
+border = "#1f2a44"
+border_hover = "#2c3a5c"
+muted = "#8b97b5"
+brand = "#6c8cff"
+brand_hover = "#849fff"
+brand_2 = "#4fd1c5"
+
+["Ember"]
+bg = "#12100e"
+sidebar = "#0d0b09"
+surface = "#1a1612"
+surface_hover = "#211b16"
+panel = "#16130f"
+border = "#2e2720"
+border_hover = "#40362b"
+muted = "#a39683"
+brand = "#ff8a3d"
+brand_hover = "#ffa566"
+brand_2 = "#ffd166"

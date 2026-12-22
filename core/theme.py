@@ -1,13 +1,16 @@
 """Extra styling for the Streamlit app: `assets/style.css` on top of `.streamlit/config.toml`.
 
-Three color themes (dark, picked in the sidebar). The stylesheet only uses CSS variables; the theme
-sets them, also for Streamlit's own widgets (radio, checkbox, tabs, segmented control), which are
-recolored in the stylesheet; everything else of Streamlit keeps `.streamlit/config.toml` (graphite).
+Color themes (dark, picked in the sidebar), defined in `assets/themes.toml`. The stylesheet only
+uses CSS variables; the theme sets them, also for Streamlit's own widgets (radio, checkbox, tabs,
+segmented control), which are recolored in the stylesheet; tables and the rest of Streamlit get the
+palette through its `theme.*` options (the base look is `.streamlit/config.toml`, graphite).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+import tomllib
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import streamlit as st
@@ -16,6 +19,7 @@ from streamlit import config as st_config
 from core.config import PROJECT_ROOT
 
 STYLE_PATH = PROJECT_ROOT / "assets" / "style.css"
+THEMES_PATH = PROJECT_ROOT / "assets" / "themes.toml"  # the color themes (one table each)
 THEME_KEY = "theme"  # session state key of the picked theme's name
 
 
@@ -36,21 +40,29 @@ class Palette:
     brand_2: str  # a second accent next to it
 
 
-THEMES: dict[str, Palette] = {
-    "Hot pink": Palette(
-        "#0f1115", "#0b0d11", "#151821", "#181c26", "#12151b",
-        "#262b36", "#353b4a", "#8b93a7", "#ff4fa8", "#ff7ab9", "#b57bff",
-    ),
-    "Midnight": Palette(
-        "#0b1120", "#080d18", "#121b2f", "#16213a", "#0f1729",
-        "#1f2a44", "#2c3a5c", "#8b97b5", "#6c8cff", "#849fff", "#4fd1c5",
-    ),
-    "Ember": Palette(
-        "#12100e", "#0d0b09", "#1a1612", "#211b16", "#16130f",
-        "#2e2720", "#40362b", "#a39683", "#ff8a3d", "#ffa566", "#ffd166",
-    ),
-}  # fmt: skip
-DEFAULT_THEME = "Hot pink"
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def load_themes(path: Path = THEMES_PATH) -> dict[str, Palette]:
+    """The themes of `assets/themes.toml`, in file order; a missing key or bad color is an error."""
+    with path.open("rb") as file:
+        raw = tomllib.load(file)
+    wanted = [f.name for f in fields(Palette)]
+    themes: dict[str, Palette] = {}
+    for name, colors in raw.items():
+        if not isinstance(colors, dict) or set(colors) != set(wanted):
+            raise ValueError(f"theme {name!r} in {path.name} needs exactly these colors: {wanted}")
+        for key, color in colors.items():
+            if not isinstance(color, str) or not HEX_COLOR.fullmatch(color):
+                raise ValueError(f"theme {name!r}: {key} = {color!r} is not a #rrggbb color")
+        themes[name] = Palette(**colors)
+    if not themes:
+        raise ValueError(f"{path.name} has no themes")
+    return themes
+
+
+THEMES: dict[str, Palette] = load_themes()
+DEFAULT_THEME = next(iter(THEMES))  # the first one in the file
 
 
 def get_palette() -> Palette:
