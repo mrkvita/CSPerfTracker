@@ -421,8 +421,8 @@ tests/
 - The PR ticks the feature's checkbox in `BACKLOG.md`, in any of its commits (not necessarily the last).
 - Planning changes (reordering, new items, sprint goals) are small direct commits to `main`.
 - **Definition of Done**: app runs (`streamlit run app.py`), Ruff + mypy strict + pytest green, no secrets
-  or personal data in git, the security rules above respected, the code review run on the open PR, and the
-  findings I selected fixed, before merge.
+  or personal data in git, the security rules above respected, the code review run on the open PR, the README
+  updated for any user-visible behavior change, and the findings I selected fixed, before merge.
 
 ## Open questions
 
@@ -461,6 +461,11 @@ tests/
 - Keep the security & future-deployment rules above in mind for every change, but don't build
   multi-user features until I say so.
 - Don't call Suunto more than needed while developing; cache responses to a local JSON for testing.
+- **Keep `README.md` in sync with how the app behaves for the user.** The README is what someone reads to
+  understand and use the app (what is stored and when, what a button or sync does, what a default or
+  rule means, which settings exist). Whenever a change alters something the user would notice or has to
+  know (saving, syncing, defaults, scoring, required inputs, settings, `.env` keys), update the README in
+  the same change, in plain words. This file is for me and Claude; the README is for the user.
 - **Keep this file and `BACKLOG.md` in sync with reality.** Whenever a decision, data shape, layout,
   dependency or plan changes, update the affected section here in the same change, so nothing
   contradicts the current direction. If a request conflicts with this file, point it out and
